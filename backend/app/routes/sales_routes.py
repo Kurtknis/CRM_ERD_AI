@@ -30,10 +30,59 @@ def _safe_get_user_id():
         return None
 
 
+@sales_bp.route('/checkout', methods=['POST'])
+@jwt_required()
+def checkout():
+    """Enterprise POS checkout with atomic transaction"""
+    try:
+        cashier_id = _safe_get_user_id()
+        if cashier_id is None:
+            return jsonify({'error': 'Invalid authentication'}), 401
+
+        data = request.get_json() or {}
+        items = data.get('items', [])
+        payment_method = data.get('payment_method', 'cash')
+        cash_received = data.get('cash_received', 0)
+        customer_name = data.get('customer_name')
+        discount_amount = data.get('discount_amount', 0)
+
+        if not items:
+            return jsonify({'error': 'No items in cart'}), 400
+
+        result, error = SalesService.checkout(
+            cashier_id=cashier_id,
+            items=items,
+            payment_method=payment_method,
+            cash_received=cash_received,
+            customer_name=customer_name,
+            discount_amount=discount_amount
+        )
+
+        if error:
+            return jsonify({'error': error}), 400
+
+        return jsonify({
+            'success': True,
+            'transaction_id': result['id'],
+            'receipt_number': result['receipt']['receipt_number'],
+            'invoice_number': result['invoice_number'],
+            'total': result['grand_total'],
+            'cash_received': result['cash_received'],
+            'change': result['change'],
+            'payment_method': result['payment_method'],
+            'items_count': len(result.get('items', [])),
+            'receipt': result['receipt']
+        }), 201
+    except Exception as e:
+        current_app.logger.error(f"Checkout error: {e}")
+        current_app.logger.error(traceback.format_exc())
+        return jsonify({'error': 'Internal server error', 'message': str(e)}), 500
+
+
 @sales_bp.route('/', methods=['POST'])
 @jwt_required()
 def create_sale():
-    """Create new sale (checkout)"""
+    """Create new sale (legacy, redirects to checkout)"""
     try:
         cashier_id = _safe_get_user_id()
         if cashier_id is None:
@@ -66,6 +115,7 @@ def create_sale():
         return jsonify({'error': 'Internal server error'}), 500
 
 
+@sales_bp.route('', methods=['GET'])
 @sales_bp.route('/', methods=['GET'])
 @jwt_required()
 def get_sales():
@@ -132,5 +182,21 @@ def get_daily_summary():
         return jsonify(result), 200
     except Exception as e:
         current_app.logger.error(f"Get daily summary error: {e}")
+        current_app.logger.error(traceback.format_exc())
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+@sales_bp.route('/receipt/<string:receipt_number>', methods=['GET'])
+@jwt_required()
+def get_receipt(receipt_number):
+    """Get receipt by receipt number"""
+    try:
+        from app.models import Receipt
+        receipt = Receipt.query.filter_by(receipt_number=receipt_number).first()
+        if not receipt:
+            return jsonify({'error': 'Receipt not found'}), 404
+        return jsonify(receipt.to_dict()), 200
+    except Exception as e:
+        current_app.logger.error(f"Get receipt error: {e}")
         current_app.logger.error(traceback.format_exc())
         return jsonify({'error': 'Internal server error'}), 500

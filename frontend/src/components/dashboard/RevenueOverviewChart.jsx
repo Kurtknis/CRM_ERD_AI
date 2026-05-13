@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { formatIDR, formatIDRCompact } from '../../utils/currency.js'
 
 const defaultData = [
   { name: 'Jan', value: 160000000 },
@@ -15,20 +16,13 @@ const defaultData = [
   { name: 'Dec', value: 272000000 },
 ]
 
-const rupiahFormatter = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
-
 function formatRupiah(value) {
-  return rupiahFormatter.format(value).replace(/\s/g, ' ')
+  return formatIDR(value)
 }
 
 function formatCompactRupiah(value) {
-  if (value >= 1000000000) return `Rp ${(value / 1000000000).toFixed(2)}B`
-  if (value >= 1000000) return `Rp ${Math.round(value / 1000000)}M`
-  return formatRupiah(value)
+  // Keep chart labels compact
+  return formatIDRCompact(value)
 }
 
 function buildLinePath(points) {

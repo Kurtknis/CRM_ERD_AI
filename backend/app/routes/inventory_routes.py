@@ -19,7 +19,10 @@ def create_product():
             price=data.get('price'),
             cost=data.get('cost'),
             stock_quantity=data.get('stock_quantity', 0),
-            low_stock_threshold=data.get('low_stock_threshold', 10),
+            low_stock_threshold=data.get('low_stock_threshold'),
+            min_stock_level=data.get('min_stock_level'),
+            minimum_stock=data.get('minimum_stock', 10),
+            branch_id=data.get('branch_id'),
             description=data.get('description'),
             image_url=data.get('image_url')
         )
@@ -53,6 +56,14 @@ def get_products():
         current_app.logger.error(f"Get products error: {e}")
         current_app.logger.error(traceback.format_exc())
         return jsonify({'error': 'Internal server error'}), 500
+
+
+@inventory_bp.route('', methods=['GET'])
+@inventory_bp.route('/', methods=['GET'])
+@jwt_required()
+def get_inventory_overview():
+    """Compatibility endpoint for /api/inventory."""
+    return get_products()
 
 
 @inventory_bp.route('/products/<int:product_id>', methods=['GET'])
@@ -120,6 +131,27 @@ def get_low_stock():
         return jsonify(result), 200
     except Exception as e:
         current_app.logger.error(f"Get low stock error: {e}")
+        current_app.logger.error(traceback.format_exc())
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+@inventory_bp.route('/stock-alerts', methods=['GET'])
+@jwt_required()
+def get_stock_alerts():
+    """Get enterprise stock alerts with severity levels"""
+    try:
+        alerts, error = InventoryService.get_stock_alerts()
+        if error:
+            return jsonify({'error': error}), 400
+        return jsonify({
+            'alerts': alerts,
+            'total': len(alerts),
+            'critical_count': len([a for a in alerts if a['severity'] == 'critical']),
+            'warning_count': len([a for a in alerts if a['severity'] == 'warning']),
+            'out_of_stock_count': len([a for a in alerts if a['severity'] == 'out_of_stock'])
+        }), 200
+    except Exception as e:
+        current_app.logger.error(f"Get stock alerts error: {e}")
         current_app.logger.error(traceback.format_exc())
         return jsonify({'error': 'Internal server error'}), 500
 

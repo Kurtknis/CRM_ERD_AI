@@ -111,12 +111,92 @@ export const AuthProvider = ({ children }) => {
     return user.role === roles;
   }, [user]);
 
+  const hasAnyRole = useCallback((roles) => {
+    if (!user || !Array.isArray(roles)) return false;
+    return roles.includes(user.role);
+  }, [user]);
+
+  const canAccess = useCallback((module, action = null) => {
+    if (!user) return false;
+    
+    // Role permissions matrix (matches backend)
+    const rolePermissions = {
+      admin: {
+        modules: ['dashboard', 'pos', 'inventory', 'finance', 'employees', 
+                 'procurement', 'analytics', 'audit', 'reports'],
+        actions: ['create', 'read', 'update', 'delete', 'approve', 'export']
+      },
+      manager: {
+        modules: ['dashboard', 'analytics', 'employees', 'procurement', 
+                 'reports', 'inventory'],
+        actions: ['read', 'update', 'approve', 'export']
+      },
+      cashier: {
+        modules: ['pos', 'sales_history'],
+        actions: ['create', 'read']
+      },
+      finance: {
+        modules: ['finance', 'analytics', 'reports', 'dashboard'],
+        actions: ['create', 'read', 'update', 'export']
+      },
+      procurement: {
+        modules: ['procurement', 'inventory', 'dashboard'],
+        actions: ['create', 'read', 'update']
+      }
+    };
+
+    const permissions = rolePermissions[user.role];
+    if (!permissions) return false;
+
+    // Check module access
+    if (!permissions.modules.includes(module)) return false;
+
+    // Check action permission if specified
+    if (action && !permissions.actions.includes(action)) return false;
+
+    return true;
+  }, [user]);
+
+  const getUserPermissions = useCallback(() => {
+    if (!user) return { modules: [], actions: [] };
+    
+    const rolePermissions = {
+      admin: {
+        modules: ['dashboard', 'pos', 'inventory', 'finance', 'employees', 
+                 'procurement', 'analytics', 'audit', 'reports'],
+        actions: ['create', 'read', 'update', 'delete', 'approve', 'export']
+      },
+      manager: {
+        modules: ['dashboard', 'analytics', 'employees', 'procurement', 
+                 'reports', 'inventory'],
+        actions: ['read', 'update', 'approve', 'export']
+      },
+      cashier: {
+        modules: ['pos', 'sales_history'],
+        actions: ['create', 'read']
+      },
+      finance: {
+        modules: ['finance', 'analytics', 'reports', 'dashboard'],
+        actions: ['create', 'read', 'update', 'export']
+      },
+      procurement: {
+        modules: ['procurement', 'inventory', 'dashboard'],
+        actions: ['create', 'read', 'update']
+      }
+    };
+
+    return rolePermissions[user.role] || { modules: [], actions: [] };
+  }, [user]);
+
   const value = {
     user,
     loading,
     login,
     logout,
     hasRole,
+    hasAnyRole,
+    canAccess,
+    getUserPermissions,
     isAuthenticated: !!user,
     apiHealthy,
   };

@@ -1,11 +1,32 @@
 from app import db
-from app.models import Sale, SaleItem, Product, FinanceTransaction, AuditLog
+from app.models import Sale, SaleItem, Product, FinanceTransaction, AuditLog, Receipt, InventoryMovement, Branch, Employee
 from app.services.inventory_service import InventoryService
 from datetime import datetime
 from decimal import Decimal
 
+
+def format_idr(value):
+    """Format value as Indonesian Rupiah string"""
+    if value is None:
+        return 'Rp 0'
+    try:
+        num = float(value)
+        return f"Rp {num:,.0f}".replace(',', '.')
+    except (TypeError, ValueError):
+        return 'Rp 0'
+
 class SalesService:
     """Sales service layer - handles all business logic"""
+
+    @staticmethod
+    def _default_branch_id(cashier_id):
+        employee = Employee.query.filter_by(user_id=cashier_id).first()
+        if employee and employee.branch_id:
+            return employee.branch_id
+        branch = Branch.query.filter_by(is_main_branch=True).first() or Branch.query.first()
+        if not branch:
+            raise ValueError("No branch configured. Run migrations and seed data first.")
+        return branch.id
     
     @staticmethod
     def generate_invoice_number():
@@ -27,47 +48,62 @@ class SalesService:
         return f"{prefix}-{new_num:04d}"
     
     @staticmethod
-    def create_sale(cashier_id, items, customer_name=None, payment_method='cash', discount_amount=0, tax_rate=0.10):
+    def checkout(cashier_id, items, payment_method='cash', cash_received=0,
+                  customer_name=None, discount_amount=0, tax_rate=0.10):
         """
-        Create a new sale with automatic calculations
-        
+        Enterprise atomic checkout workflow.
+
         Flow:
         1. Validate stock availability
-        2. Calculate subtotal, tax, grand total
-        3. Reduce inventory
-        4. Create sale record
-        5. Create finance transaction (revenue)
-        6. Create finance transaction (profit)
-        7. Log audit trail
+        2. Calculate subtotal, tax, grand total, change
+        3. Create sale record
+        4. Create sale items
+        5. Deduct inventory with movement logs
+        6. Create finance revenue entry
+        7. Create finance profit entry
+        8. Create audit log
+        9. Generate receipt
+        10. Commit transaction safely
+
+        If ANY step fails, rollback entire transaction.
         """
+        if not items or len(items) == 0:
+            return None, "No items in cart"
+
+        now = datetime.utcnow()
+
         try:
-            # Validate items
-            if not items or len(items) == 0:
-                return None, "No items in cart"
-            
+            db.session.begin()
+
             # Step 1: Validate stock and calculate totals
             subtotal = Decimal('0.00')
             total_cost = Decimal('0.00')
             validated_items = []
-            
+
             for item in items:
-                product = Product.query.get(item['product_id'])
+                if not isinstance(item, dict):
+                    raise ValueError("Invalid item payload")
+
+                product_id = item.get('product_id')
+                product = Product.query.get(product_id)
                 if not product:
-                    return None, f"Product ID {item['product_id']} not found"
-                
+                    raise ValueError(f"Product ID {product_id} not found")
+
                 if not product.is_active:
-                    return None, f"Product {product.name} is not available"
-                
-                quantity = int(item['quantity'])
+                    raise ValueError(f"Product {product.name} is not available")
+
+                quantity = int(item.get('quantity') or 0)
+                if quantity <= 0:
+                    raise ValueError(f"Invalid quantity for {product.name}")
                 if product.stock_quantity < quantity:
-                    return None, f"Insufficient stock for {product.name}. Available: {product.stock_quantity}"
-                
+                    raise ValueError(f"Insufficient stock for {product.name}. Available: {product.stock_quantity}")
+
                 item_subtotal = product.price * quantity
                 item_cost = product.cost * quantity
-                
+
                 subtotal += item_subtotal
                 total_cost += item_cost
-                
+
                 validated_items.append({
                     'product': product,
                     'quantity': quantity,
@@ -75,32 +111,49 @@ class SalesService:
                     'unit_cost': product.cost,
                     'subtotal': item_subtotal
                 })
-            
+
             # Step 2: Calculate totals
             discount = Decimal(str(discount_amount))
             subtotal_after_discount = subtotal - discount
             tax_amount = subtotal_after_discount * Decimal(str(tax_rate))
             grand_total = subtotal_after_discount + tax_amount
             profit = subtotal_after_discount - total_cost
-            
+            cash_rec = Decimal(str(cash_received))
+
+            normalized_payment_method = str(payment_method or 'cash').strip().lower()
+            if normalized_payment_method == 'cash':
+                if cash_rec < grand_total:
+                    raise ValueError("Cash received is less than total amount")
+                change = cash_rec - grand_total
+            else:
+                # Non-cash payments: treat as exact paid
+                cash_rec = grand_total
+                change = Decimal('0.00')
+
             # Step 3: Generate invoice number
             invoice_number = SalesService.generate_invoice_number()
-            
+            branch_id = SalesService._default_branch_id(cashier_id)
+
             # Step 4: Create sale record
             sale = Sale(
                 invoice_number=invoice_number,
+                branch_id=branch_id,
                 cashier_id=cashier_id,
                 customer_name=customer_name,
                 subtotal=subtotal,
                 tax_amount=tax_amount,
                 discount_amount=discount,
                 grand_total=grand_total,
-                payment_method=payment_method,
-                payment_status='completed'
+                payment_method=normalized_payment_method,
+                payment_status='completed',
+                cash_received=cash_rec,
+                change_amount=change,
+                created_at=now,
+                updated_at=now
             )
             db.session.add(sale)
-            db.session.flush()  # Get sale ID
-            
+            db.session.flush()
+
             # Step 5: Create sale items and reduce inventory
             for item_data in validated_items:
                 sale_item = SaleItem(
@@ -110,61 +163,152 @@ class SalesService:
                     quantity=item_data['quantity'],
                     unit_price=item_data['unit_price'],
                     unit_cost=item_data['unit_cost'],
-                    subtotal=item_data['subtotal']
+                    subtotal=item_data['subtotal'],
+                    created_at=now
                 )
                 db.session.add(sale_item)
-                
-                # Reduce inventory
+
                 InventoryService.reduce_stock(
                     product_id=item_data['product'].id,
                     quantity=item_data['quantity'],
                     reference_type='sale',
                     reference_id=sale.id,
-                    user_id=cashier_id
+                    user_id=cashier_id,
+                    movement_datetime=now,
+                    reason=f"Sale checkout: {invoice_number}",
+                    branch_id=branch_id
                 )
-            
-            # Step 6: Create finance transaction for revenue
+
+            # Step 6: Create finance revenue entry
             revenue_transaction = FinanceTransaction(
                 transaction_type='revenue',
+                branch_id=branch_id,
                 category='sales',
                 amount=grand_total,
                 description=f"Sale {invoice_number}",
                 reference_type='sale',
                 reference_id=sale.id,
-                created_by=cashier_id
+                created_by=cashier_id,
+                transaction_date=now,
+                created_at=now,
+                updated_at=now
             )
             db.session.add(revenue_transaction)
-            
-            # Step 7: Record profit (as a separate metric)
+
+            # Step 7: Record profit
             profit_transaction = FinanceTransaction(
                 transaction_type='revenue',
+                branch_id=branch_id,
                 category='profit',
                 amount=profit,
                 description=f"Profit from sale {invoice_number}",
                 reference_type='sale',
                 reference_id=sale.id,
-                created_by=cashier_id
+                created_by=cashier_id,
+                transaction_date=now,
+                created_at=now,
+                updated_at=now
             )
             db.session.add(profit_transaction)
-            
+
             # Step 8: Audit log
             audit_log = AuditLog(
                 user_id=cashier_id,
                 action='create',
+                module='pos',
                 entity_type='sale',
                 entity_id=sale.id,
-                description=f"Created sale {invoice_number} - Total: ${grand_total}"
+                description=f"Checkout sale {invoice_number} - Total: {format_idr(grand_total)}",
+                created_at=now
             )
             db.session.add(audit_log)
-            
-            # Commit all changes
+
+            # Step 9: Generate receipt
+            receipt_number = f"RCT-{invoice_number.split('-', 1)[1]}"
+            receipt_items = [{
+                'product_name': item['product'].name,
+                'quantity': item['quantity'],
+                'unit_price': float(item['unit_price']),
+                'subtotal': float(item['subtotal'])
+            } for item in validated_items]
+
+            receipt = Receipt(
+                sale_id=sale.id,
+                receipt_number=receipt_number,
+                company_name='BurgerPOS Indonesia',
+                company_address='Jl. Sudirman No. 123, Jakarta Pusat',
+                company_phone='(021) 555-0123',
+                cashier_name=sale.cashier.username if sale.cashier else 'Unknown',
+                transaction_date=now,
+                items_snapshot=receipt_items,
+                subtotal=subtotal,
+                tax_amount=tax_amount,
+                discount_amount=discount,
+                total=grand_total,
+                payment_method=normalized_payment_method,
+                cash_received=cash_rec,
+                change=change,
+                created_at=now
+            )
+            db.session.add(receipt)
+
+            # Step 10: Commit transaction
             db.session.commit()
-            
-            return sale.to_dict(include_items=True), None
-            
+
+            result = sale.to_dict(include_items=True)
+            result['receipt'] = receipt.to_dict()
+            result['change'] = float(change)
+
+            return result, None
+
         except Exception as e:
             db.session.rollback()
             return None, str(e)
+
+    @staticmethod
+    def create_sale(cashier_id, items, customer_name=None, payment_method='cash',
+                    discount_amount=0, tax_rate=0.10, sale_datetime=None):
+        """
+        Legacy create sale (redirects to checkout without cash handling).
+        Used for seeding and backward compatibility.
+        """
+        result, error = SalesService.checkout(
+            cashier_id=cashier_id,
+            items=items,
+            payment_method=payment_method,
+            cash_received=0,
+            customer_name=customer_name,
+            discount_amount=discount_amount,
+            tax_rate=tax_rate
+        )
+        if error:
+            return None, error
+
+        # If seeding with backdate, update timestamps
+        if sale_datetime and result:
+            sale_id = result.get('id')
+            if sale_id:
+                sale = Sale.query.get(sale_id)
+                if sale:
+                    sale.created_at = sale_datetime
+                    sale.updated_at = sale_datetime
+                    for item in sale.items:
+                        item.created_at = sale_datetime
+                    for mv in InventoryMovement.query.filter_by(reference_type='sale', reference_id=sale_id).all():
+                        mv.created_at = sale_datetime
+                    for ft in FinanceTransaction.query.filter_by(reference_type='sale', reference_id=sale_id).all():
+                        ft.transaction_date = sale_datetime
+                        ft.created_at = sale_datetime
+                        ft.updated_at = sale_datetime
+                    for al in AuditLog.query.filter_by(entity_type='sale', entity_id=sale_id).all():
+                        al.created_at = sale_datetime
+                    if sale.receipt:
+                        sale.receipt.transaction_date = sale_datetime
+                        sale.receipt.created_at = sale_datetime
+                    db.session.commit()
+            result = sale.to_dict(include_items=True) if sale else result
+
+        return result, None
     
     @staticmethod
     def get_sales(page=1, per_page=20, start_date=None, end_date=None):

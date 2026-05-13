@@ -49,6 +49,7 @@ class AuthService:
                 audit_log = AuditLog(
                     user_id=user.id,
                     action='login',
+                    module='auth',
                     entity_type='auth',
                     description=f"User {user.username} logged in",
                     ip_address=ip_address,
@@ -111,6 +112,7 @@ class AuthService:
                 audit_log = AuditLog(
                     user_id=user_id,
                     action='logout',
+                    module='auth',
                     entity_type='auth',
                     description=f"User {user.username} logged out",
                     ip_address=ip_address,

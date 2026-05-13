@@ -79,10 +79,10 @@ const Login = () => {
           <div className="mt-6 p-4 bg-gray-50 rounded-lg">
             <p className="text-xs font-semibold text-gray-700 mb-2">Demo Credentials:</p>
             <div className="text-xs text-gray-600 space-y-1">
-              <p>Admin: <span className="font-mono">admin / admin123</span></p>
-              <p>Cashier: <span className="font-mono">cashier1 / cashier123</span></p>
-              <p>Finance: <span className="font-mono">finance1 / finance123</span></p>
-              <p>Procurement: <span className="font-mono">procurement1 / procurement123</span></p>
+              <p>Owner: <span className="font-mono">owner / burger123</span></p>
+              <p>Cashier: <span className="font-mono">cashier1 / burger123</span></p>
+              <p>Finance: <span className="font-mono">finance1 / burger123</span></p>
+              <p>Procurement: <span className="font-mono">procurement1 / burger123</span></p>
             </div>
           </div>
         </div>

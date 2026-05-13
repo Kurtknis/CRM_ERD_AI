@@ -1,17 +1,8 @@
 import { motion } from 'framer-motion'
-
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
-
-function formatCurrency(value) {
-  return currency.format(Number(value || 0)).replace(/\s/g, ' ')
-}
+import { formatIDR } from '../../utils/currency.js'
 
 export default function FinanceMetricCard({ label, value, hint, tone = 'green', kind = 'currency' }) {
-  const displayValue = kind === 'currency' ? formatCurrency(value) : String(value ?? 0)
+  const displayValue = kind === 'currency' ? formatIDR(value) : String(value ?? 0)
 
   return (
     <motion.div

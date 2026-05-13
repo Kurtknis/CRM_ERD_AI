@@ -37,3 +37,13 @@ def role_required(allowed_roles):
 def admin_required(fn):
     """Shortcut decorator for admin-only routes."""
     return role_required('admin')(fn)
+
+
+def manager_required(fn):
+    """Shortcut decorator for manager+admin routes."""
+    return role_required(['admin', 'manager'])(fn)
+
+
+def cashier_required(fn):
+    """Shortcut decorator for cashier+manager+admin routes."""
+    return role_required(['admin', 'manager', 'cashier'])(fn)

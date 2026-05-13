@@ -6,12 +6,7 @@ import FinanceView from './FinanceView.jsx'
 import SalesView from './SalesView.jsx'
 import { supabase, supabaseConfigError } from './supabaseClient'
 import RevenueOverviewChart from './components/dashboard/RevenueOverviewChart.jsx'
-
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
+import { formatIDR } from './utils/currency.js'
 
 const navItems = ['Dashboard', 'Sales', 'Finance', 'Employees', 'Inventory', 'Procurement', 'Supabase']
 const revenueSeries = [
@@ -30,7 +25,7 @@ const revenueSeries = [
 ]
 
 function formatCurrency(value) {
-  return currency.format(value).replace(/\s/g, ' ')
+  return formatIDR(value)
 }
 
 function ViewHeader({ eyebrow, title, description, action }) {

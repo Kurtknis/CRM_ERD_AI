@@ -10,15 +10,10 @@ import FinanceMetricCard from './finance/ui/FinanceMetricCard.jsx'
 import LowStockAlert from './finance/ui/LowStockAlert.jsx'
 import LiveActivityFeed from './finance/ui/LiveActivityFeed.jsx'
 import RecentTransactionTable from './sales/ui/RecentTransactionTable.jsx'
-
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
+import { formatIDR } from './utils/currency.js'
 
 function formatCurrency(value) {
-  return currency.format(Number(value || 0)).replace(/\s/g, ' ')
+  return formatIDR(value)
 }
 
 function getErrorMessage(error) {

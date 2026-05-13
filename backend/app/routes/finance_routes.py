@@ -31,6 +31,14 @@ def _safe_get_user_id():
         return None
 
 
+@finance_bp.route('', methods=['GET'])
+@finance_bp.route('/', methods=['GET'])
+@jwt_required()
+def get_finance_overview():
+    """Compatibility endpoint for /api/finance."""
+    return get_summary()
+
+
 @finance_bp.route('/expenses', methods=['POST'])
 @jwt_required()
 def create_expense():

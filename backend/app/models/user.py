@@ -9,13 +9,13 @@ class User(db.Model):
     username = db.Column(db.String(80), unique=True, nullable=False, index=True)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
-    role = db.Column(db.String(20), nullable=False, default='cashier')  # admin, cashier, finance, procurement
+    role = db.Column(db.String(20), nullable=False, default='cashier')  # admin, cashier, finance, procurement, manager
     is_active = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationship
-    employee = db.relationship('Employee', backref='user', uselist=False, cascade='all, delete-orphan')
+    employee = db.relationship('Employee', back_populates='user', uselist=False, cascade='all, delete-orphan')
     
     def set_password(self, password):
         """Hash and set password"""

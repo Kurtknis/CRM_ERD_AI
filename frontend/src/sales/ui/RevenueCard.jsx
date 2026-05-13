@@ -1,14 +1,5 @@
 import { motion } from 'framer-motion'
-
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
-
-function formatCurrency(value) {
-  return currency.format(Number(value || 0)).replace(/\s/g, ' ')
-}
+import { formatIDR } from '../../utils/currency.js'
 
 export default function RevenueCard({ label, value, hint, tone = 'green', onClick }) {
   return (
@@ -20,7 +11,7 @@ export default function RevenueCard({ label, value, hint, tone = 'green', onClic
       onClick={onClick}
     >
       <span>{label}</span>
-      <strong>{formatCurrency(value)}</strong>
+      <strong>{formatIDR(value)}</strong>
       <small>{hint}</small>
     </motion.button>
   )

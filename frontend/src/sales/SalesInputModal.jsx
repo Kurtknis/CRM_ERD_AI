@@ -1,16 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import FormField from '../components/ui/FormField.jsx'
-
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
-
-function formatCurrency(value) {
-  return currency.format(Number(value || 0)).replace(/\s/g, ' ')
-}
+import { formatIDR } from '../utils/currency.js'
 
 export default function SalesInputModal({
   isOpen,
@@ -99,7 +90,7 @@ export default function SalesInputModal({
                 >
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.product_name} — {formatCurrency(p.price)} (stock {p.stock})
+                      {p.product_name} — {formatIDR(p.price)} (stock {p.stock})
                     </option>
                   ))}
                 </select>
@@ -120,12 +111,12 @@ export default function SalesInputModal({
                   <div>
                     <h2 style={{ margin: 0, fontSize: 14 }}>Auto subtotal</h2>
                     <p style={{ margin: '6px 0 0' }}>
-                      Unit price: <strong>{formatCurrency(unitPrice)}</strong> • Available: <strong>{maxQty}</strong>
+                      Unit price: <strong>{formatIDR(unitPrice)}</strong> • Available: <strong>{maxQty}</strong>
                     </p>
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <p className="eyebrow" style={{ margin: 0 }}>Subtotal</p>
-                    <h2 style={{ margin: 0 }}>{formatCurrency(subtotal)}</h2>
+                    <h2 style={{ margin: 0 }}>{formatIDR(subtotal)}</h2>
                   </div>
                 </div>
                 {error && <p className="message" style={{ marginTop: 10, color: 'rgba(248, 113, 113, 0.95)' }}>{error}</p>}

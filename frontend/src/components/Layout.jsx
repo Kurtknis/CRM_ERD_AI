@@ -23,13 +23,13 @@ const Layout = () => {
   };
 
   const navigation = [
-    { name: 'Dashboard', href: '/', icon: HomeIcon, roles: ['admin', 'cashier', 'finance', 'procurement'] },
+    { name: 'Dashboard', href: '/', icon: HomeIcon, roles: ['admin', 'manager', 'cashier', 'finance', 'procurement'] },
     { name: 'POS / Sales', href: '/pos', icon: ShoppingCartIcon, roles: ['admin', 'cashier'] },
-    { name: 'Inventory', href: '/inventory', icon: CubeIcon, roles: ['admin', 'cashier', 'procurement'] },
+    { name: 'Inventory', href: '/inventory', icon: CubeIcon, roles: ['admin', 'manager', 'cashier', 'procurement'] },
     { name: 'Finance', href: '/finance', icon: CurrencyDollarIcon, roles: ['admin', 'finance'] },
-    { name: 'Employees', href: '/employees', icon: UsersIcon, roles: ['admin'] },
-    { name: 'Procurement', href: '/procurement', icon: TruckIcon, roles: ['admin', 'procurement'] },
-    { name: 'Analytics', href: '/analytics', icon: ChartBarIcon, roles: ['admin', 'finance'] },
+    { name: 'Employees', href: '/employees', icon: UsersIcon, roles: ['admin', 'manager'] },
+    { name: 'Procurement', href: '/procurement', icon: TruckIcon, roles: ['admin', 'manager', 'procurement'] },
+    { name: 'Analytics', href: '/analytics', icon: ChartBarIcon, roles: ['admin', 'manager', 'finance'] },
     { name: 'Audit Logs', href: '/audit', icon: ClipboardDocumentListIcon, roles: ['admin'] },
   ];
 

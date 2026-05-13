@@ -1,3 +1,5 @@
+import { formatIDR } from '../../utils/currency.js'
+
 function StatusPill({ value }) {
   return <span className={`status-pill status-${String(value || '').replace(' ', '-')}`}>{value}</span>
 }
@@ -13,16 +15,6 @@ function FinanceSkeletonRows() {
       <td><span className="skeleton-line" /></td>
     </tr>
   ))
-}
-
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
-
-function formatCurrency(value) {
-  return currency.format(Number(value || 0)).replace(/\s/g, ' ')
 }
 
 function renderTags(tags) {
@@ -63,7 +55,7 @@ export default function FinanceTable({ rows, loading, onEdit, onDelete }) {
               </td>
               <td><StatusPill value={row.tx_type} /></td>
               <td>
-                <strong>{formatCurrency(row.amount_idr)}</strong>
+                <strong>{formatIDR(row.amount_idr)}</strong>
                 <span>{row.tx_type === 'expense' ? 'Outflow' : 'Inflow'}</span>
               </td>
               <td>

@@ -4,16 +4,7 @@ import { useToast } from './components/ui/toastContext.js'
 import ProcurementTable from './components/procurement/ProcurementTable.jsx'
 import ProcurementModal from './components/procurement/ProcurementModal.jsx'
 import DeleteProcurementModal from './components/procurement/DeleteProcurementModal.jsx'
-
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
-
-function formatCurrency(value) {
-  return currency.format(Number(value || 0)).replace(/\s/g, ' ')
-}
+import { formatIDR } from './utils/currency.js'
 
 function getErrorMessage(error) {
   return error?.message || 'Something went wrong. Please try again.'
@@ -186,12 +177,12 @@ export default function ProcurementView({ onActivity }) {
         </button>
         <button className="kpi-card tone-amber" onClick={() => setStatus('pending')}>
           <span>Pending Value</span>
-          <strong>{formatCurrency(totals.pending)}</strong>
+          <strong>{formatIDR(totals.pending)}</strong>
           <small>Pending + review</small>
         </button>
         <button className="kpi-card tone-green" onClick={() => setStatus('approved')}>
           <span>Approved Value</span>
-          <strong>{formatCurrency(totals.approved)}</strong>
+          <strong>{formatIDR(totals.approved)}</strong>
           <small>Completed approvals</small>
         </button>
         <button className="kpi-card tone-red" onClick={() => setStatus('rejected')}>

@@ -1,12 +1,4 @@
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
-
-function formatCurrency(value) {
-  return currency.format(Number(value || 0)).replace(/\s/g, ' ')
-}
+import { formatIDR } from '../../utils/currency.js'
 
 export default function RecentTransactionTable({ transactions, loading }) {
   return (
@@ -55,8 +47,8 @@ export default function RecentTransactionTable({ transactions, loading }) {
               </td>
               <td>{tx.quantity}</td>
               <td>
-                <strong>{formatCurrency(tx.subtotal)}</strong>
-                <span>@ {formatCurrency(tx.unit_price)}</span>
+                <strong>{formatIDR(tx.subtotal)}</strong>
+                <span>@ {formatIDR(tx.unit_price)}</span>
               </td>
             </tr>
           ))}

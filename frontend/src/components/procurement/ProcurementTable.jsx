@@ -1,3 +1,5 @@
+import { formatIDR } from '../../utils/currency.js'
+
 function StatusPill({ value }) {
   return <span className={`status-pill status-${String(value || '').replace(' ', '-')}`}>{value}</span>
 }
@@ -13,16 +15,6 @@ function ProcurementSkeletonRows() {
       <td><span className="skeleton-line" /></td>
     </tr>
   ))
-}
-
-const currency = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-})
-
-function formatCurrency(value) {
-  return currency.format(Number(value || 0)).replace(/\s/g, ' ')
 }
 
 export default function ProcurementTable({ requests, loading, onEdit, onDelete }) {
@@ -60,7 +52,7 @@ export default function ProcurementTable({ requests, loading, onEdit, onDelete }
                 <span>{request.requester || '—'}</span>
               </td>
               <td>
-                <strong>{formatCurrency(request.amount_idr)}</strong>
+                <strong>{formatIDR(request.amount_idr)}</strong>
                 <span>{new Date(request.requested_at).toLocaleDateString('id-ID')}</span>
               </td>
               <td><StatusPill value={request.priority} /></td>
