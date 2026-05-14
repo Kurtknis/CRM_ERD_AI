@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { financeAPI } from '../utils/api';
 import toast from 'react-hot-toast';
 import { PlusIcon } from '@heroicons/react/24/outline';
+import { formatRupiah } from '../utils/currency';
 
 const FinancePage = () => {
   const [transactions, setTransactions] = useState([]);
@@ -73,32 +74,36 @@ const FinancePage = () => {
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <div className="bg-gradient-to-br from-green-500 to-green-600 rounded-xl shadow-lg p-6 text-white">
-          <p className="text-sm opacity-90">Total Revenue</p>
-          <p className="text-3xl font-bold mt-2">${summary?.total_revenue?.toFixed(2) || '0.00'}</p>
+        <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-6 shadow-sm dark:border-emerald-900/50 dark:bg-emerald-950/30">
+          <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">Total Revenue</p>
+          <p className="mt-2 text-3xl font-semibold text-slate-950 dark:text-white">{formatRupiah(summary?.total_revenue)}</p>
         </div>
-        <div className="bg-gradient-to-br from-red-500 to-red-600 rounded-xl shadow-lg p-6 text-white">
-          <p className="text-sm opacity-90">Total Expenses</p>
-          <p className="text-3xl font-bold mt-2">${summary?.total_expenses?.toFixed(2) || '0.00'}</p>
+        <div className="rounded-2xl border border-rose-100 bg-rose-50 p-6 shadow-sm dark:border-rose-900/50 dark:bg-rose-950/25">
+          <p className="text-sm font-medium text-rose-700 dark:text-rose-300">Total Expenses</p>
+          <p className="mt-2 text-3xl font-semibold text-slate-950 dark:text-white">{formatRupiah(summary?.total_expenses)}</p>
         </div>
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl shadow-lg p-6 text-white">
-          <p className="text-sm opacity-90">Gross Profit</p>
-          <p className="text-3xl font-bold mt-2">${summary?.gross_profit?.toFixed(2) || '0.00'}</p>
+        <div className="rounded-2xl border border-sky-100 bg-sky-50 p-6 shadow-sm dark:border-sky-900/50 dark:bg-sky-950/30">
+          <p className="text-sm font-medium text-sky-700 dark:text-sky-300">Gross Profit</p>
+          <p className="mt-2 text-3xl font-semibold text-slate-950 dark:text-white">{formatRupiah(summary?.gross_profit)}</p>
         </div>
-        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl shadow-lg p-6 text-white">
-          <p className="text-sm opacity-90">Net Profit</p>
-          <p className="text-3xl font-bold mt-2">${summary?.net_profit?.toFixed(2) || '0.00'}</p>
+        <div className={`rounded-2xl border p-6 shadow-sm ${
+          Number(summary?.net_profit || 0) >= 0
+            ? 'border-blue-100 bg-blue-50 dark:border-blue-900/50 dark:bg-blue-950/30'
+            : 'border-rose-100 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/20'
+        }`}>
+          <p className={`text-sm font-medium ${Number(summary?.net_profit || 0) >= 0 ? 'text-blue-700 dark:text-blue-300' : 'text-rose-700 dark:text-rose-300'}`}>Net Profit</p>
+          <p className="mt-2 text-3xl font-semibold text-slate-950 dark:text-white">{formatRupiah(summary?.net_profit)}</p>
         </div>
       </div>
 
       {/* Transactions Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden">
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
         <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Recent Transactions</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-gray-700">
+            <thead className="bg-slate-50 dark:bg-slate-900">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Type</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Category</th>
@@ -109,12 +114,12 @@ const FinancePage = () => {
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
               {transactions.map(tx => (
-                <tr key={tx.id} className="hover:bg-gray-50 dark:hover:bg-gray-700">
+                <tr key={tx.id} className="transition hover:bg-slate-50 dark:hover:bg-slate-900/70">
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className={`px-2 py-1 text-xs font-medium rounded-full ${
                       tx.transaction_type === 'revenue'
-                        ? 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-300'
-                        : 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-300'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-900/20 dark:text-rose-300'
                     }`}>
                       {tx.transaction_type}
                     </span>
@@ -126,8 +131,8 @@ const FinancePage = () => {
                     {tx.description}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold">
-                    <span className={tx.transaction_type === 'revenue' ? 'text-green-600' : 'text-red-600'}>
-                      {tx.transaction_type === 'revenue' ? '+' : '-'}${tx.amount.toFixed(2)}
+                    <span className={tx.transaction_type === 'revenue' ? 'text-emerald-600' : 'text-rose-500'}>
+                      {tx.transaction_type === 'revenue' ? '+' : '-'}{formatRupiah(tx.amount)}
                     </span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">

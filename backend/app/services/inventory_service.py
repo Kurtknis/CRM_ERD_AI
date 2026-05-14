@@ -96,11 +96,16 @@ class InventoryService:
     
     @staticmethod
     def reduce_stock(product_id, quantity, reference_type=None, reference_id=None,
-                     user_id=None, movement_datetime=None, reason=None, branch_id=None):
+                     user_id=None, movement_datetime=None, reason=None, branch_id=None,
+                     product=None):
         """Reduce product stock (called during sale)"""
-        product = Product.query.get(product_id)
+        product = product or Product.query.get(product_id)
         if not product:
             raise ValueError("Product not found")
+
+        quantity = int(quantity or 0)
+        if quantity <= 0:
+            raise ValueError("Quantity must be greater than zero")
 
         if product.stock_quantity < quantity:
             raise ValueError(f"Insufficient stock for {product.name}")

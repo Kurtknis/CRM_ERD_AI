@@ -79,6 +79,7 @@ def checkout():
         return jsonify({'error': 'Internal server error', 'message': str(e)}), 500
 
 
+@sales_bp.route('', methods=['POST'])
 @sales_bp.route('/', methods=['POST'])
 @jwt_required()
 def create_sale():
@@ -86,16 +87,17 @@ def create_sale():
     try:
         cashier_id = _safe_get_user_id()
         if cashier_id is None:
-            return jsonify({'error': 'Invalid authentication'}), 401
+            return jsonify({'success': False, 'message': 'Invalid authentication'}), 401
 
         data = request.get_json() or {}
+        print("SALE PAYLOAD:", data)
         items = data.get('items', [])
         customer_name = data.get('customer_name')
         payment_method = data.get('payment_method', 'cash')
         discount_amount = data.get('discount_amount', 0)
 
         if not items:
-            return jsonify({'error': 'No items in cart'}), 400
+            return jsonify({'success': False, 'message': 'No items in cart'}), 400
 
         result, error = SalesService.create_sale(
             cashier_id=cashier_id,
@@ -106,13 +108,19 @@ def create_sale():
         )
 
         if error:
-            return jsonify({'error': error}), 400
+            return jsonify({'success': False, 'message': error}), 400
 
-        return jsonify(result), 201
+        return jsonify({
+            'success': True,
+            'message': 'Sale completed successfully',
+            'sale_id': result['id'],
+            'total': result['grand_total']
+        }), 201
     except Exception as e:
         current_app.logger.error(f"Create sale error: {e}")
         current_app.logger.error(traceback.format_exc())
-        return jsonify({'error': 'Internal server error'}), 500
+        print(traceback.format_exc())
+        return jsonify({'success': False, 'message': str(e)}), 500
 
 
 @sales_bp.route('', methods=['GET'])

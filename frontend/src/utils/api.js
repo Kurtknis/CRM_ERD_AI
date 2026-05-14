@@ -59,8 +59,9 @@ api.interceptors.response.use(
 
     if (error.response) {
       const { status, data } = error.response;
-      const message = data?.error || data?.message || data?.details?.message || 'Request failed';
+      const message = data?.message || data?.error || data?.details?.message || 'Request failed';
       const code = data?.code;
+      error.userMessage = message;
 
       // Handle 401 Unauthorized - clear credentials and redirect
       if (status === 401) {
@@ -126,7 +127,7 @@ export const healthAPI = {
 // Sales API
 export const salesAPI = {
   checkout: (data) => api.post('/sales/checkout', data),
-  createSale: (data) => api.post('/sales/', data),
+  createSale: (data) => api.post('/sales', data),
   getSales: (params) => api.get('/sales/', { params }),
   getSaleById: (id) => api.get(`/sales/${id}`),
   getDailySummary: (date) => api.get('/sales/daily-summary', { params: { date } }),

@@ -20,27 +20,7 @@ import {
   inventoryAPI,
   salesAPI,
 } from '../utils/api';
-
-const compactIdr = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-  notation: 'compact',
-});
-
-const fullIdr = new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  maximumFractionDigits: 0,
-});
-
-function formatIDR(value) {
-  return fullIdr.format(Number(value || 0));
-}
-
-function formatCompact(value) {
-  return compactIdr.format(Number(value || 0));
-}
+import { formatRupiah, formatIDRCompact as formatCompact } from '../utils/currency';
 
 function EmptyState({ title, detail }) {
   return (
@@ -61,7 +41,7 @@ function MetricCard({ label, value, hint, tone = 'slate' }) {
   };
 
   return (
-    <article className={`rounded-3xl bg-gradient-to-br ${tones[tone]} p-6 shadow-sm`}>
+    <article className={`min-h-[148px] rounded-2xl bg-gradient-to-br ${tones[tone]} p-6 shadow-sm ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-md`}>
       <p className="text-sm font-medium opacity-80">{label}</p>
       <p className="mt-3 text-3xl font-semibold tracking-normal">{value}</p>
       <p className="mt-2 text-sm opacity-75">{hint}</p>
@@ -71,7 +51,7 @@ function MetricCard({ label, value, hint, tone = 'slate' }) {
 
 function Panel({ title, subtitle, children, action }) {
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white/85 p-6 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-950/70">
+    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950">
       <div className="mb-5 flex items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-950 dark:text-white">{title}</h2>
@@ -168,15 +148,15 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen space-y-6 bg-slate-50 text-slate-950 dark:bg-slate-950 dark:text-white">
-      <header className="overflow-hidden rounded-[2rem] bg-slate-950 p-8 text-white shadow-sm dark:bg-white dark:text-slate-950">
+      <header className="overflow-hidden rounded-3xl border border-slate-900 bg-slate-950 p-8 text-white shadow-sm dark:border-slate-800 dark:bg-white dark:text-slate-950">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="text-sm font-medium uppercase tracking-[0.18em] text-emerald-300 dark:text-emerald-600">BurgerPOS Command Center</p>
             <h1 className="mt-4 max-w-3xl text-4xl font-semibold tracking-normal md:text-5xl">
-              FoodFighter-level visibility, rebuilt for a serious UMKM operator.
+              Operational visibility for modern food businesses
             </h1>
             <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-300 dark:text-slate-600">
-              Revenue, stock, procurement, and finance signals are synchronized from the Flask API.
+              Monitor revenue, inventory, procurement, and financial performance in real time.
             </p>
           </div>
           <button
@@ -236,7 +216,7 @@ export default function Dashboard() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                   <XAxis dataKey="label" tick={{ fill: '#64748b', fontSize: 12 }} />
                   <YAxis tickFormatter={formatCompact} tick={{ fill: '#64748b', fontSize: 12 }} width={72} />
-                  <Tooltip formatter={(value) => formatIDR(value)} labelClassName="text-slate-950" />
+                  <Tooltip formatter={(value) => formatRupiah(value)} labelClassName="text-slate-950" />
                   <Area type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={3} fill="url(#revenueFill)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -256,7 +236,7 @@ export default function Dashboard() {
             ].map(([label, value]) => (
               <div key={label} className="flex items-center justify-between rounded-2xl bg-slate-100 px-4 py-3 dark:bg-slate-900">
                 <span className="text-sm text-slate-500 dark:text-slate-400">{label}</span>
-                <strong className="text-sm text-slate-950 dark:text-white">{formatIDR(value)}</strong>
+                <strong className="text-sm text-slate-950 dark:text-white">{formatRupiah(value)}</strong>
               </div>
             ))}
           </div>
@@ -272,7 +252,7 @@ export default function Dashboard() {
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
                   <XAxis type="number" hide />
                   <YAxis dataKey="name" type="category" width={126} tick={{ fill: '#64748b', fontSize: 12 }} />
-                  <Tooltip formatter={(value, name) => [name === 'total_revenue' ? formatIDR(value) : value, name]} />
+                  <Tooltip formatter={(value, name) => [name === 'total_revenue' ? formatRupiah(value) : value, name]} />
                   <Bar dataKey="total_sold" radius={[0, 8, 8, 0]} fill="#0f172a" />
                 </BarChart>
               </ResponsiveContainer>
@@ -356,7 +336,7 @@ export default function Dashboard() {
                       <td className="px-4 py-3 font-medium text-slate-950 dark:text-white">{sale.invoice_number}</td>
                       <td className="px-4 py-3 text-slate-500 dark:text-slate-400">{sale.customer_name || 'Walk-in'}</td>
                       <td className="px-4 py-3 capitalize text-slate-500 dark:text-slate-400">{sale.payment_method}</td>
-                      <td className="px-4 py-3 text-right font-semibold">{formatIDR(sale.grand_total)}</td>
+                      <td className="px-4 py-3 text-right font-semibold">{formatRupiah(sale.grand_total)}</td>
                     </tr>
                   ))}
                 </tbody>

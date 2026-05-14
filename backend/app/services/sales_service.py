@@ -3,6 +3,7 @@ from app.models import Sale, SaleItem, Product, FinanceTransaction, AuditLog, Re
 from app.services.inventory_service import InventoryService
 from datetime import datetime
 from decimal import Decimal
+import traceback
 
 
 def format_idr(value):
@@ -73,8 +74,6 @@ class SalesService:
         now = datetime.utcnow()
 
         try:
-            db.session.begin()
-
             # Step 1: Validate stock and calculate totals
             subtotal = Decimal('0.00')
             total_cost = Decimal('0.00')
@@ -85,7 +84,10 @@ class SalesService:
                     raise ValueError("Invalid item payload")
 
                 product_id = item.get('product_id')
-                product = Product.query.get(product_id)
+                if not product_id:
+                    raise ValueError("Product ID is required")
+
+                product = Product.query.filter_by(id=product_id).with_for_update().first()
                 if not product:
                     raise ValueError(f"Product ID {product_id} not found")
 
@@ -114,11 +116,16 @@ class SalesService:
 
             # Step 2: Calculate totals
             discount = Decimal(str(discount_amount))
+            if discount < 0:
+                raise ValueError("Discount cannot be negative")
+            if discount > subtotal:
+                raise ValueError("Discount cannot exceed subtotal")
+
             subtotal_after_discount = subtotal - discount
             tax_amount = subtotal_after_discount * Decimal(str(tax_rate))
             grand_total = subtotal_after_discount + tax_amount
             profit = subtotal_after_discount - total_cost
-            cash_rec = Decimal(str(cash_received))
+            cash_rec = Decimal(str(cash_received)) if cash_received is not None else grand_total
 
             normalized_payment_method = str(payment_method or 'cash').strip().lower()
             if normalized_payment_method == 'cash':
@@ -176,7 +183,8 @@ class SalesService:
                     user_id=cashier_id,
                     movement_datetime=now,
                     reason=f"Sale checkout: {invoice_number}",
-                    branch_id=branch_id
+                    branch_id=branch_id,
+                    product=item_data['product']
                 )
 
             # Step 6: Create finance revenue entry
@@ -263,6 +271,7 @@ class SalesService:
 
         except Exception as e:
             db.session.rollback()
+            print(traceback.format_exc())
             return None, str(e)
 
     @staticmethod
@@ -276,7 +285,7 @@ class SalesService:
             cashier_id=cashier_id,
             items=items,
             payment_method=payment_method,
-            cash_received=0,
+            cash_received=None,
             customer_name=customer_name,
             discount_amount=discount_amount,
             tax_rate=tax_rate

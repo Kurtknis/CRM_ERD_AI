@@ -3,6 +3,7 @@ import { inventoryAPI } from '../utils/api';
 import toast from 'react-hot-toast';
 import { PencilIcon, TrashIcon, PlusIcon } from '@heroicons/react/24/outline';
 import ProductModal from '../components/ProductModal';
+import { formatRupiah } from '../utils/currency';
 
 const InventoryPage = () => {
   const [products, setProducts] = useState([]);
@@ -98,10 +99,10 @@ const InventoryPage = () => {
       </div>
 
       {/* Products Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden">
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-gray-700">
+            <thead className="bg-slate-50 dark:bg-slate-900">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
                   Product
@@ -146,7 +147,7 @@ const InventoryPage = () => {
                 </tr>
               ) : (
                 filteredProducts.map(product => (
-                  <tr key={product.id} className="hover:bg-gray-50 dark:hover:bg-gray-700">
+                  <tr key={product.id} className="transition hover:bg-slate-50 dark:hover:bg-slate-900/70">
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="font-medium text-gray-900 dark:text-white">{product.name}</div>
                       <div className="text-sm text-gray-500 dark:text-gray-400">{product.description}</div>
@@ -160,10 +161,10 @@ const InventoryPage = () => {
                       {product.sku}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">
-                      ${product.price.toFixed(2)}
+                      {formatRupiah(product.price)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
-                      ${product.cost.toFixed(2)}
+                      {formatRupiah(product.cost)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className={`text-sm font-semibold ${

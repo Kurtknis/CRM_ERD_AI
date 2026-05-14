@@ -15,7 +15,7 @@ const ChartCard = ({
 }) => {
   if (loading) {
     return (
-      <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 ${className}`}>
+      <div className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950 ${className}`}>
         {/* Header skeleton */}
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
@@ -30,19 +30,19 @@ const ChartCard = ({
         </div>
         
         {/* Chart skeleton */}
-        <div className="h-64 bg-gray-100 dark:bg-gray-700 rounded-lg animate-pulse"></div>
+        <div className="h-64 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-900"></div>
       </div>
     );
   }
 
   return (
-    <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 transition-all duration-200 hover:shadow-md ${className}`}>
+    <div className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-950 ${className}`}>
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
           {Icon && (
-            <div className="w-8 h-8 rounded-lg bg-primary-100 dark:bg-primary-900/20 flex items-center justify-center">
-              <Icon className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-900">
+              <Icon className="h-5 w-5 text-slate-700 dark:text-slate-300" />
             </div>
           )}
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white">

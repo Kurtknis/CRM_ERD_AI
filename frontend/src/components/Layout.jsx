@@ -36,69 +36,64 @@ const Layout = () => {
   const filteredNavigation = navigation.filter(item => hasRole(item.roles));
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      {/* Sidebar */}
-      <div className="fixed inset-y-0 left-0 w-64 bg-white dark:bg-gray-800 shadow-lg">
-        <div className="flex flex-col h-full">
-          {/* Logo */}
-          <div className="flex items-center justify-center h-16 px-4 bg-primary-600">
-            <h1 className="text-2xl font-bold text-white">🍔 BurgerPOS</h1>
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950 md:block">
+        <div className="flex h-full flex-col">
+          <div className="flex h-16 items-center border-b border-slate-200 px-6 dark:border-slate-800">
+            <h1 className="text-xl font-semibold tracking-tight text-slate-950 dark:text-white">BurgerPOS</h1>
           </div>
 
-          {/* User Info */}
-          <div className="px-4 py-4 border-b border-gray-200 dark:border-gray-700">
+          <div className="border-b border-slate-200 px-4 py-4 dark:border-slate-800">
             <div className="flex items-center">
-              <div className="flex-shrink-0">
-                <div className="w-10 h-10 rounded-full bg-primary-100 dark:bg-primary-900 flex items-center justify-center">
-                  <span className="text-primary-600 dark:text-primary-300 font-semibold">
-                    {user?.username?.charAt(0).toUpperCase()}
-                  </span>
-                </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  {user?.username?.charAt(0).toUpperCase()}
+                </span>
               </div>
               <div className="ml-3">
-                <p className="text-sm font-medium text-gray-900 dark:text-white">{user?.username}</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 capitalize">{user?.role}</p>
+                <p className="text-sm font-medium text-slate-900 dark:text-white">{user?.username}</p>
+                <p className="text-xs capitalize text-slate-500 dark:text-slate-400">{user?.role}</p>
               </div>
             </div>
           </div>
 
-          {/* Navigation */}
-          <nav className="flex-1 px-2 py-4 space-y-1 overflow-y-auto">
+          <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
             {filteredNavigation.map((item) => {
               const isActive = location.pathname === item.href;
               return (
                 <Link
                   key={item.name}
                   to={item.href}
-                  className={`flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors ${
+                  className={`flex items-center rounded-xl px-4 py-3 text-sm font-medium transition-colors ${
                     isActive
-                      ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400'
-                      : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                      ? 'bg-slate-950 text-white shadow-sm dark:bg-white dark:text-slate-950'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <item.icon className="w-5 h-5 mr-3" />
+                  <item.icon className="mr-3 h-5 w-5" />
                   {item.name}
                 </Link>
               );
             })}
           </nav>
 
-          {/* Logout Button */}
-          <div className="p-4 border-t border-gray-200 dark:border-gray-700">
+          <div className="border-t border-slate-200 p-4 dark:border-slate-800">
             <button
               onClick={handleLogout}
-              className="flex items-center w-full px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+              className="flex w-full items-center rounded-xl px-4 py-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white"
             >
-              <ArrowRightOnRectangleIcon className="w-5 h-5 mr-3" />
+              <ArrowRightOnRectangleIcon className="mr-3 h-5 w-5" />
               Logout
             </button>
           </div>
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="pl-64">
-        <main className="p-8">
+      <div className="md:pl-64">
+        <div className="flex h-16 items-center border-b border-slate-200 bg-white px-5 dark:border-slate-800 dark:bg-slate-950 md:hidden">
+          <h1 className="text-lg font-semibold text-slate-950 dark:text-white">BurgerPOS</h1>
+        </div>
+        <main className="p-5 md:p-8">
           <Outlet />
         </main>
       </div>

@@ -37,6 +37,15 @@ export function formatIDR(value) {
   }
 }
 
+export const formatRupiah = (value) => {
+  const number = Number(value || 0);
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0
+  }).format(Number.isFinite(number) ? number : 0);
+};
+
 /**
  * Format a number with thousand separators only (no currency symbol)
  * @param {number|string|null|undefined} value
@@ -99,6 +108,7 @@ export function formatIDRCompact(value) {
 
 export default {
   formatIDR,
+  formatRupiah,
   formatNumber,
   parseIDR,
   formatIDRCompact,

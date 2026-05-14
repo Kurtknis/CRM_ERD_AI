@@ -16,6 +16,30 @@ import traceback
 analytics_bp = Blueprint('analytics', __name__)
 
 
+def _analytics_error(message, error, status_code=500):
+    current_app.logger.error(f"{message}: {error}")
+    current_app.logger.error(traceback.format_exc())
+    return jsonify({
+        'success': False,
+        'message': message,
+        'error': str(error)
+    }), status_code
+
+
+def _safe_float(value):
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _safe_int(value):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 @analytics_bp.route('/top-products', methods=['GET'])
 @jwt_required()
 @role_required(['admin', 'manager', 'finance'])
@@ -30,8 +54,8 @@ def get_top_products():
             Product.id,
             Product.name,
             Product.category,
-            func.sum(SaleItem.quantity).label('total_sold'),
-            func.sum(SaleItem.subtotal).label('total_revenue')
+            func.coalesce(func.sum(SaleItem.quantity), 0).label('total_sold'),
+            func.coalesce(func.sum(SaleItem.subtotal), 0).label('total_revenue')
         ).join(
             SaleItem, Product.id == SaleItem.product_id
         ).group_by(
@@ -45,15 +69,13 @@ def get_top_products():
                 'id': p.id,
                 'name': p.name,
                 'category': p.category,
-                'total_sold': int(p.total_sold) if p.total_sold else 0,
-                'total_revenue': float(p.total_revenue) if p.total_revenue else 0.0
+                'total_sold': _safe_int(p.total_sold),
+                'total_revenue': _safe_float(p.total_revenue)
             }
             for p in top_products
         ]), 200
     except Exception as e:
-        current_app.logger.error(f"Top products error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/sales-chart', methods=['GET'])
@@ -72,7 +94,7 @@ def get_sales_chart():
         daily_sales = db.session.query(
             func.date(Sale.created_at).label('date'),
             func.count(Sale.id).label('count'),
-            func.sum(Sale.grand_total).label('revenue')
+            func.coalesce(func.sum(Sale.grand_total), 0).label('revenue')
         ).filter(
             Sale.created_at >= start_date
         ).group_by(
@@ -82,15 +104,13 @@ def get_sales_chart():
         return jsonify([
             {
                 'date': str(s.date),
-                'count': s.count,
-                'revenue': float(s.revenue) if s.revenue else 0.0
+                'count': _safe_int(s.count),
+                'revenue': _safe_float(s.revenue)
             }
             for s in daily_sales
         ]), 200
     except Exception as e:
-        current_app.logger.error(f"Sales chart error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/category-breakdown', methods=['GET'])
@@ -101,8 +121,8 @@ def get_category_breakdown():
     try:
         category_sales = db.session.query(
             Product.category,
-            func.sum(SaleItem.quantity).label('quantity'),
-            func.sum(SaleItem.subtotal).label('revenue')
+            func.coalesce(func.sum(SaleItem.quantity), 0).label('quantity'),
+            func.coalesce(func.sum(SaleItem.subtotal), 0).label('revenue')
         ).join(
             SaleItem, Product.id == SaleItem.product_id
         ).group_by(
@@ -112,15 +132,13 @@ def get_category_breakdown():
         return jsonify([
             {
                 'category': c.category,
-                'quantity': int(c.quantity) if c.quantity else 0,
-                'revenue': float(c.revenue) if c.revenue else 0.0
+                'quantity': _safe_int(c.quantity),
+                'revenue': _safe_float(c.revenue)
             }
             for c in category_sales
         ]), 200
     except Exception as e:
-        current_app.logger.error(f"Category breakdown error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/hourly-sales', methods=['GET'])
@@ -152,9 +170,7 @@ def get_hourly_sales():
             return jsonify({'success': False, 'error': error}), 400
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"Hourly sales error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/top-cashiers', methods=['GET'])
@@ -176,9 +192,7 @@ def get_top_cashiers():
             return jsonify({'success': False, 'error': error}), 400
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"Top cashiers error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/profit-margin', methods=['GET'])
@@ -198,9 +212,7 @@ def get_profit_margin():
             return jsonify({'success': False, 'error': error}), 400
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"Profit margin error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/dead-stock', methods=['GET'])
@@ -218,9 +230,7 @@ def get_dead_stock():
             return jsonify({'success': False, 'error': error}), 400
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"Dead stock error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/monthly-growth', methods=['GET'])
@@ -237,9 +247,7 @@ def get_monthly_growth():
             return jsonify({'success': False, 'error': error}), 400
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"Monthly growth error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/revenue-vs-expenses', methods=['GET'])
@@ -258,9 +266,7 @@ def get_revenue_vs_expenses():
             return jsonify({'success': False, 'error': error}), 400
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"Revenue vs expenses error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/inventory-turnover', methods=['GET'])
@@ -280,9 +286,7 @@ def get_inventory_turnover():
             return jsonify({'success': False, 'error': error}), 400
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"Inventory turnover error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/procurement-costs', methods=['GET'])
@@ -302,9 +306,7 @@ def get_procurement_costs():
             return jsonify({'success': False, 'error': error}), 400
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"Procurement costs error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
 
 
 @analytics_bp.route('/kpi-summary', methods=['GET'])
@@ -315,9 +317,11 @@ def get_kpi_summary():
     try:
         result, error = AnalyticsService.get_kpi_summary()
         if error:
-            return jsonify({'success': False, 'error': error}), 400
+            return jsonify({
+                'success': False,
+                'message': 'Analytics calculation failed',
+                'error': str(error)
+            }), 500
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        current_app.logger.error(f"KPI summary error: {e}")
-        current_app.logger.error(traceback.format_exc())
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
+        return _analytics_error('Analytics calculation failed', e)
