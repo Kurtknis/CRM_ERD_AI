@@ -6,7 +6,7 @@ Production-grade analytics endpoints with RBAC protection
 from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required
 from app.models import Sale, SaleItem, Product
-from app.services.analytics_service import AnalyticsService
+from app.services.analytics_service import AnalyticsService, empty_kpi_summary
 from app.middleware.rbac import role_required, permission_required
 from app import db
 from sqlalchemy import func, desc
@@ -14,16 +14,29 @@ from datetime import datetime, timedelta
 import traceback
 
 analytics_bp = Blueprint('analytics', __name__)
+VALID_RANGES = ['today', 'week', 'month', 'quarter', 'year']
+RANGE_ALIASES = {
+    '1d': 'today',
+    '7d': 'week',
+    '30d': 'month',
+    '90d': 'quarter',
+    '1y': 'year',
+}
 
 
 def _analytics_error(message, error, status_code=500):
-    current_app.logger.error(f"{message}: {error}")
-    current_app.logger.error(traceback.format_exc())
+    current_app.logger.exception(message)
     return jsonify({
         'success': False,
         'message': message,
         'error': str(error)
     }), status_code
+
+
+def _get_range_type():
+    range_type = request.args.get("range", request.args.get("date_range", "month"))
+    range_type = RANGE_ALIASES.get(str(range_type).strip().lower(), str(range_type).strip().lower())
+    return range_type if range_type in VALID_RANGES else "month"
 
 
 def _safe_float(value):
@@ -38,6 +51,13 @@ def _safe_int(value):
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _parse_date_arg(name):
+    value = request.args.get(name)
+    if not value:
+        return None
+    return datetime.strptime(value, '%Y-%m-%d')
 
 
 @analytics_bp.route('/top-products', methods=['GET'])
@@ -317,11 +337,98 @@ def get_kpi_summary():
     try:
         result, error = AnalyticsService.get_kpi_summary()
         if error:
+            current_app.logger.warning("Analytics KPI degraded: %s", error)
             return jsonify({
-                'success': False,
-                'message': 'Analytics calculation failed',
-                'error': str(error)
-            }), 500
+                'success': True,
+                'degraded': True,
+                'message': str(error),
+                'data': result
+            }), 200
         return jsonify({'success': True, 'data': result}), 200
     except Exception as e:
-        return _analytics_error('Analytics calculation failed', e)
+        current_app.logger.exception("Analytics KPI Error")
+        return jsonify({
+            'success': True,
+            'degraded': True,
+            'message': str(e),
+            'data': empty_kpi_summary()
+        }), 200
+
+
+@analytics_bp.route('/business-intelligence', methods=['GET'])
+@jwt_required()
+@role_required(['admin', 'manager', 'finance'])
+def get_business_intelligence():
+    """AI-ready enterprise business intelligence payload."""
+    try:
+        date_range = _get_range_type()
+        start = _parse_date_arg('start_date')
+        end = _parse_date_arg('end_date')
+
+        result, error = AnalyticsService.get_business_intelligence(date_range, start, end)
+        if error:
+            current_app.logger.warning("Business intelligence degraded: %s", error)
+        return jsonify(result), 200
+    except Exception as e:
+        current_app.logger.exception("Business Intelligence Error")
+        return jsonify({
+            'success': True,
+            'degraded': True,
+            'message': str(e),
+            'kpis': {},
+            'insights': [],
+            'forecast': {'daily_revenue_forecast': [], 'product_demand_prediction': []},
+            'summaries': {'daily_sales': [], 'category_performance': [], 'product_velocity': [], 'sales_per_cashier': []}
+        }), 200
+
+
+@analytics_bp.route('/insights', methods=['GET'])
+@jwt_required()
+@role_required(['admin', 'manager', 'finance'])
+def get_operational_insights():
+    """Structured operational anomaly and insight cards."""
+    try:
+        date_range = _get_range_type()
+        result, error = AnalyticsService.get_operational_insights(date_range)
+        if error:
+            current_app.logger.warning("Operational insights degraded: %s", error)
+            result = []
+        return jsonify({'success': True, 'data': result}), 200
+    except Exception as e:
+        return _analytics_error('Operational insights calculation failed', e)
+
+
+@analytics_bp.route('/forecast', methods=['GET'])
+@jwt_required()
+@role_required(['admin', 'manager', 'finance', 'procurement'])
+def get_forecast():
+    """Explainable predictive analytics without external AI APIs."""
+    try:
+        date_range = _get_range_type()
+        days = request.args.get('days', 7, type=int) or 7
+        days = max(1, min(days, 30))
+        result, error = AnalyticsService.get_forecast(date_range, days)
+        if error:
+            current_app.logger.warning("Forecast degraded: %s", error)
+            result = {'daily_revenue_forecast': [], 'product_demand_prediction': []}
+        return jsonify({'success': True, 'data': result}), 200
+    except Exception as e:
+        return _analytics_error('Forecast calculation failed', e)
+
+
+@analytics_bp.route('/aggregations/refresh', methods=['POST'])
+@jwt_required()
+@role_required(['admin', 'manager'])
+def refresh_aggregations():
+    """Refresh analytics aggregation tables for scheduled jobs or admin use."""
+    try:
+        payload = request.get_json(silent=True) or {}
+        start = datetime.strptime(payload['start_date'], '%Y-%m-%d') if payload.get('start_date') else None
+        end = datetime.strptime(payload['end_date'], '%Y-%m-%d') if payload.get('end_date') else None
+        result, error = AnalyticsService.refresh_aggregations(start, end, commit=True)
+        if error:
+            current_app.logger.warning("Aggregation refresh degraded: %s", error)
+            return jsonify({'success': True, 'degraded': True, 'message': error, 'data': result or {}}), 200
+        return jsonify({'success': True, 'data': result}), 200
+    except Exception as e:
+        return _analytics_error('Aggregation refresh failed', e)

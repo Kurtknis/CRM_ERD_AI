@@ -62,6 +62,12 @@ api.interceptors.response.use(
       const message = data?.message || data?.error || data?.details?.message || 'Request failed';
       const code = data?.code;
       error.userMessage = message;
+      console.error('[API ERROR]', {
+        url: originalRequest?.url,
+        method: originalRequest?.method,
+        status,
+        data,
+      });
 
       // Handle 401 Unauthorized - clear credentials and redirect
       if (status === 401) {
@@ -188,6 +194,12 @@ export const analyticsAPI = {
   getInventoryTurnover: (params) => api.get('/analytics/inventory-turnover', { params }),
   getProcurementCosts: (params) => api.get('/analytics/procurement-costs', { params }),
   getKPISummary: () => api.get('/analytics/kpi-summary'),
+  getBusinessIntelligence: (params) => api.get('/analytics/business-intelligence', { params }),
+  getInsights: (params) => api.get('/analytics/insights', { params }),
+  getForecast: (params) => api.get('/analytics/forecast', { params }),
+  refreshAggregations: (data) => api.post('/analytics/aggregations/refresh', data),
+  exportExcel: (params) => api.get('/export/analytics/excel', { params, responseType: 'blob' }),
+  exportPdf: (params) => api.get('/export/analytics/pdf', { params, responseType: 'blob' }),
 };
 
 // Dashboard API

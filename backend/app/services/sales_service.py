@@ -267,10 +267,42 @@ class SalesService:
             result['receipt'] = receipt.to_dict()
             result['change'] = float(change)
 
+            try:
+                from app.services.analytics_service import AnalyticsService
+                AnalyticsService.update_after_sale(sale.id)
+                AnalyticsService.log_activity(
+                    user_id=cashier_id,
+                    action_type='sale_completed',
+                    entity_type='sale',
+                    entity_id=sale.id,
+                    old_value=None,
+                    new_value={
+                        'invoice_number': invoice_number,
+                        'total': float(grand_total),
+                        'items_count': len(validated_items)
+                    },
+                    commit=True
+                )
+            except Exception:
+                print("Analytics post-sale update failed")
+                print(traceback.format_exc())
+
             return result, None
 
         except Exception as e:
             db.session.rollback()
+            try:
+                from app.services.analytics_service import AnalyticsService
+                AnalyticsService.log_activity(
+                    user_id=cashier_id,
+                    action_type='checkout_failed',
+                    entity_type='sale',
+                    old_value=None,
+                    new_value={'error': str(e), 'items_count': len(items or [])},
+                    commit=True
+                )
+            except Exception:
+                db.session.rollback()
             print(traceback.format_exc())
             return None, str(e)
 

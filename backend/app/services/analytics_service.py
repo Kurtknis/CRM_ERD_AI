@@ -5,7 +5,7 @@ Provides business intelligence and analytics for BurgerPOS CRM
 """
 
 from datetime import datetime, timedelta
-from sqlalchemy import func, and_, or_, extract, desc
+from sqlalchemy import func, and_, or_, extract, desc, inspect
 from flask import current_app
 from app import db
 from app.models.sale import Sale, SaleItem
@@ -14,6 +14,13 @@ from app.models.inventory_movement import InventoryMovement
 from app.models import PurchaseRequest, PurchaseOrder, Vendor
 from app.models.finance import FinanceTransaction
 from app.models.user import User
+from app.models.analytics_summary import (
+    ActivityLog,
+    CategoryPerformanceSummary,
+    DailySalesSummary,
+    MonthlyFinanceSummary,
+    ProductPerformanceSummary,
+)
 from app.utils.api_errors import ApiError
 import logging
 import traceback
@@ -27,6 +34,22 @@ except ImportError:
     HAS_NUMPY = False
 
 logger = logging.getLogger(__name__)
+
+VALID_RANGES = {'today', 'week', 'month', 'quarter', 'year'}
+RANGE_ALIASES = {
+    '1d': 'today',
+    '7d': 'week',
+    '30d': 'month',
+    '90d': 'quarter',
+    '1y': 'year',
+}
+SUMMARY_TABLES = {
+    'activity_logs',
+    'category_performance_summary',
+    'daily_sales_summary',
+    'monthly_finance_summary',
+    'product_performance_summary',
+}
 
 
 def safe_number(value):
@@ -57,8 +80,664 @@ def _log_analytics_exception(context, error, query=None):
     current_app.logger.error(traceback.format_exc())
 
 
+def normalize_range(date_range):
+    normalized = RANGE_ALIASES.get(str(date_range or '').strip().lower(), str(date_range or '').strip().lower())
+    return normalized if normalized in VALID_RANGES else 'month'
+
+
+def empty_kpi_summary():
+    return {
+        'revenue': 0,
+        'profit': 0,
+        'transactions': 0,
+        'growth': 0,
+        'revenue_today': 0,
+        'revenue_this_month': 0,
+        'gross_profit': 0,
+        'net_profit': 0,
+        'cogs': 0,
+        'gross_profit_margin_percentage': 0,
+        'net_profit_margin_percentage': 0,
+        'profit_margin_percentage': 0,
+        'inventory_value': 0,
+        'inventory_turnover_ratio': 0,
+        'average_order_value': 0,
+        'daily_burn_rate': 0,
+        'dead_stock_count': 0,
+        'transaction_count_this_month': 0,
+        'category_contribution': [],
+        'top_performing_hours': [],
+        'sales_per_cashier': [],
+        'fast_moving_products': [],
+        'slow_moving_products': [],
+        'best_selling_products': [],
+        'worst_selling_products': [],
+        'low_stock_risk_products': [],
+        'top_profit_category': {'category': None, 'profit': 0},
+        'busiest_sales_hour': {'hour': 0, 'transaction_count': 0}
+    }
+
+
+def empty_business_intelligence(date_range='month', start=None, end=None):
+    now = datetime.utcnow()
+    return {
+        'success': True,
+        'generated_at': now.isoformat(),
+        'range': {
+            'key': normalize_range(date_range),
+            'start_date': (start or now).isoformat(),
+            'end_date': (end or now).isoformat()
+        },
+        'kpis': empty_kpi_summary(),
+        'insights': [],
+        'forecast': {
+            'method': 'empty_state',
+            'generated_at': now.isoformat(),
+            'horizon_days': 7,
+            'revenue_projection_7d': 0,
+            'order_projection_7d': 0,
+            'daily_revenue_forecast': [],
+            'product_demand_prediction': [],
+            'procurement_trend': {'suggested_reorder_count': 0, 'explanation': 'No historical data available.'}
+        },
+        'summaries': {
+            'daily_sales': [],
+            'category_performance': [],
+            'product_velocity': [],
+            'sales_per_cashier': []
+        },
+        'ai_context': {
+            'schema_version': 'bi.v1',
+            'question_ready_topics': [],
+            'notes': 'Empty-safe response. Run migrations and add transactions for richer analytics.'
+        }
+    }
+
+
 class AnalyticsService:
     """Enterprise analytics and business intelligence service"""
+
+    @staticmethod
+    def _date_window(date_range='30d', start_date=None, end_date=None):
+        """Normalize dashboard range selectors into concrete datetimes."""
+        date_range = normalize_range(date_range)
+        end = end_date or datetime.utcnow()
+        if start_date:
+            start = start_date
+        elif date_range == 'today':
+            start = datetime.combine(end.date(), datetime.min.time())
+        elif date_range == 'week':
+            start = end - timedelta(days=7)
+        elif date_range == 'month':
+            start = end - timedelta(days=30)
+        elif date_range == 'quarter':
+            start = end - timedelta(days=90)
+        elif date_range == 'year':
+            start = end - timedelta(days=365)
+        else:
+            start = end - timedelta(days=30)
+        return start, end
+
+    @staticmethod
+    def summary_tables_available():
+        """Return False when aggregation migration has not been applied yet."""
+        try:
+            existing_tables = set(inspect(db.engine).get_table_names())
+            missing = sorted(SUMMARY_TABLES - existing_tables)
+            if missing:
+                current_app.logger.warning("Analytics summary tables missing; using empty-safe BI response: %s", missing)
+                return False
+            return True
+        except Exception as exc:
+            current_app.logger.warning("Unable to inspect analytics summary tables: %s", exc)
+            return False
+
+    @staticmethod
+    def _pct_change(current, previous):
+        current = safe_number(current)
+        previous = safe_number(previous)
+        if previous == 0:
+            return 0 if current == 0 else 100
+        return round(((current - previous) / previous) * 100, 2)
+
+    @staticmethod
+    def _linear_forecast(values, days=7):
+        """Small explainable trend forecast. Falls back to moving average on short series."""
+        numeric = [safe_number(v) for v in values if v is not None]
+        if not numeric:
+            return [0 for _ in range(days)]
+        if len(numeric) < 3:
+            avg = sum(numeric) / len(numeric)
+            return [round(avg, 2) for _ in range(days)]
+
+        n = len(numeric)
+        xs = list(range(n))
+        x_mean = sum(xs) / n
+        y_mean = sum(numeric) / n
+        denom = sum((x - x_mean) ** 2 for x in xs)
+        slope = sum((x - x_mean) * (numeric[x] - y_mean) for x in xs) / denom if denom else 0
+        intercept = y_mean - slope * x_mean
+        moving_avg = sum(numeric[-7:]) / min(7, n)
+
+        forecast = []
+        for offset in range(1, days + 1):
+            trend_value = intercept + slope * (n - 1 + offset)
+            blended = (trend_value * 0.6) + (moving_avg * 0.4)
+            forecast.append(round(max(0, blended), 2))
+        return forecast
+
+    @staticmethod
+    def _upsert(model, lookup, values):
+        if not AnalyticsService.summary_tables_available():
+            return None
+        row = model.query.filter_by(**lookup).first()
+        if row is None:
+            row = model(**lookup)
+            db.session.add(row)
+        for key, value in values.items():
+            setattr(row, key, value)
+        row.updated_at = datetime.utcnow()
+        return row
+
+    @staticmethod
+    def log_activity(user_id, action_type, entity_type, entity_id=None, old_value=None, new_value=None, commit=False):
+        """Write normalized operational activity events for audit and future AI context."""
+        if not AnalyticsService.summary_tables_available():
+            return None
+        log = ActivityLog(
+            user_id=user_id,
+            action_type=action_type,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            old_value=old_value,
+            new_value=new_value,
+            timestamp=datetime.utcnow()
+        )
+        db.session.add(log)
+        if commit:
+            db.session.commit()
+        return log
+
+    @staticmethod
+    def refresh_aggregations(start_date=None, end_date=None, commit=True):
+        """
+        Refresh summary tables used by enterprise analytics.
+
+        This method is intentionally deterministic and can be called after a POS commit
+        or by a scheduled job without changing transaction semantics.
+        """
+        try:
+            if not AnalyticsService.summary_tables_available():
+                return {
+                    'daily_sales_summary': 0,
+                    'monthly_finance_summary': 0,
+                    'product_performance_summary': 0,
+                    'category_performance_summary': 0,
+                    'refreshed_at': datetime.utcnow().isoformat(),
+                    'skipped': True,
+                    'message': 'Analytics summary tables are not migrated yet.'
+                }, None
+
+            start, end = AnalyticsService._date_window('30d', start_date, end_date)
+            today = datetime.utcnow().date()
+            rolling_start = start.date()
+
+            daily_rows = db.session.query(
+                func.date(Sale.created_at).label('summary_date'),
+                Sale.branch_id,
+                func.coalesce(func.sum(Sale.grand_total), 0).label('revenue'),
+                func.coalesce(func.sum(Sale.tax_amount), 0).label('tax_amount'),
+                func.coalesce(func.sum(Sale.discount_amount), 0).label('discount_amount'),
+                func.count(Sale.id).label('order_count'),
+                func.coalesce(func.sum(SaleItem.quantity), 0).label('item_count'),
+                func.coalesce(func.sum(SaleItem.unit_cost * SaleItem.quantity), 0).label('cogs'),
+            ).outerjoin(
+                SaleItem, SaleItem.sale_id == Sale.id
+            ).filter(
+                Sale.created_at >= start,
+                Sale.created_at <= end,
+                Sale.status == 'completed'
+            ).group_by(
+                func.date(Sale.created_at),
+                Sale.branch_id
+            ).all()
+
+            for row in daily_rows:
+                summary_date = row.summary_date
+                if isinstance(summary_date, str):
+                    summary_date = datetime.strptime(summary_date, '%Y-%m-%d').date()
+                revenue = safe_number(row.revenue)
+                cogs = safe_number(row.cogs)
+                orders = safe_int(row.order_count)
+                AnalyticsService._upsert(DailySalesSummary, {
+                    'summary_date': summary_date,
+                    'branch_id': row.branch_id,
+                }, {
+                    'revenue': revenue,
+                    'gross_profit': revenue - cogs,
+                    'cogs': cogs,
+                    'tax_amount': safe_number(row.tax_amount),
+                    'discount_amount': safe_number(row.discount_amount),
+                    'order_count': orders,
+                    'item_count': safe_int(row.item_count),
+                    'average_order_value': revenue / orders if orders else 0,
+                })
+
+            month_rows = db.session.query(
+                extract('year', Sale.created_at).label('year'),
+                extract('month', Sale.created_at).label('month'),
+                Sale.branch_id,
+                func.coalesce(func.sum(Sale.grand_total), 0).label('revenue'),
+                func.count(Sale.id).label('transaction_count'),
+                func.coalesce(func.sum(SaleItem.unit_cost * SaleItem.quantity), 0).label('cogs'),
+            ).outerjoin(
+                SaleItem, SaleItem.sale_id == Sale.id
+            ).filter(
+                Sale.created_at >= start,
+                Sale.created_at <= end,
+                Sale.status == 'completed'
+            ).group_by(
+                extract('year', Sale.created_at),
+                extract('month', Sale.created_at),
+                Sale.branch_id
+            ).all()
+
+            for row in month_rows:
+                year = int(row.year)
+                month = int(row.month)
+                month_start = datetime(year, month, 1)
+                month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
+                expenses = db.session.query(func.coalesce(func.sum(FinanceTransaction.amount), 0)).filter(
+                    FinanceTransaction.transaction_type == 'expense',
+                    FinanceTransaction.transaction_date >= month_start,
+                    FinanceTransaction.transaction_date < month_end,
+                    FinanceTransaction.branch_id == row.branch_id
+                ).scalar()
+                revenue = safe_number(row.revenue)
+                cogs = safe_number(row.cogs)
+                gross_profit = revenue - cogs
+                expense_value = safe_number(expenses)
+                AnalyticsService._upsert(MonthlyFinanceSummary, {
+                    'year': year,
+                    'month': month,
+                    'branch_id': row.branch_id,
+                }, {
+                    'revenue': revenue,
+                    'expenses': expense_value,
+                    'gross_profit': gross_profit,
+                    'net_profit': gross_profit - expense_value,
+                    'transaction_count': safe_int(row.transaction_count),
+                })
+
+            product_sales = db.session.query(
+                SaleItem.product_id,
+                func.coalesce(func.sum(SaleItem.quantity), 0).label('quantity_sold'),
+                func.coalesce(func.sum(SaleItem.subtotal), 0).label('revenue'),
+                func.coalesce(func.sum(SaleItem.unit_cost * SaleItem.quantity), 0).label('cogs'),
+                func.max(Sale.created_at).label('last_sale_date'),
+            ).join(
+                Sale, Sale.id == SaleItem.sale_id
+            ).filter(
+                Sale.created_at >= start,
+                Sale.created_at <= end,
+                Sale.status == 'completed'
+            ).group_by(SaleItem.product_id).all()
+
+            product_map = {row.product_id: row for row in product_sales}
+            for product in Product.query.filter(Product.is_active == True).all():
+                row = product_map.get(product.id)
+                quantity = safe_int(row.quantity_sold) if row else 0
+                revenue = safe_number(row.revenue) if row else 0
+                cogs = safe_number(row.cogs) if row else 0
+                last_sale = row.last_sale_date if row else None
+                days_since_sale = (datetime.utcnow() - last_sale).days if last_sale else 999
+                daily_burn = quantity / max(1, (end.date() - rolling_start).days + 1)
+                if daily_burn >= 5:
+                    velocity = 'fast'
+                elif daily_burn >= 1:
+                    velocity = 'moderate'
+                else:
+                    velocity = 'slow'
+                suggested_days = int(product.stock_quantity / daily_burn) if daily_burn > 0 else None
+                AnalyticsService._upsert(ProductPerformanceSummary, {
+                    'product_id': product.id,
+                    'period_start': rolling_start,
+                    'period_type': 'rolling_30d',
+                }, {
+                    'quantity_sold': quantity,
+                    'revenue': revenue,
+                    'cogs': cogs,
+                    'gross_profit': revenue - cogs,
+                    'current_stock': product.stock_quantity,
+                    'inventory_value': safe_number(product.cost) * safe_int(product.stock_quantity),
+                    'days_since_last_sale': days_since_sale,
+                    'daily_burn_rate': daily_burn,
+                    'velocity_class': velocity,
+                    'suggested_reorder_days': suggested_days,
+                })
+
+            category_rows = db.session.query(
+                Product.category,
+                func.coalesce(func.sum(SaleItem.quantity), 0).label('quantity_sold'),
+                func.coalesce(func.sum(SaleItem.subtotal), 0).label('revenue'),
+                func.coalesce(func.sum(SaleItem.unit_cost * SaleItem.quantity), 0).label('cogs'),
+            ).join(
+                SaleItem, SaleItem.product_id == Product.id
+            ).join(
+                Sale, Sale.id == SaleItem.sale_id
+            ).filter(
+                Sale.created_at >= start,
+                Sale.created_at <= end,
+                Sale.status == 'completed'
+            ).group_by(Product.category).all()
+
+            total_category_revenue = sum(safe_number(row.revenue) for row in category_rows)
+            for row in category_rows:
+                revenue = safe_number(row.revenue)
+                cogs = safe_number(row.cogs)
+                AnalyticsService._upsert(CategoryPerformanceSummary, {
+                    'category': row.category,
+                    'period_start': rolling_start,
+                    'period_type': 'rolling_30d',
+                }, {
+                    'revenue': revenue,
+                    'cogs': cogs,
+                    'gross_profit': revenue - cogs,
+                    'quantity_sold': safe_int(row.quantity_sold),
+                    'contribution_percentage': (revenue / total_category_revenue * 100) if total_category_revenue else 0,
+                })
+
+            if commit:
+                db.session.commit()
+
+            return {
+                'daily_sales_summary': len(daily_rows),
+                'monthly_finance_summary': len(month_rows),
+                'product_performance_summary': Product.query.filter(Product.is_active == True).count(),
+                'category_performance_summary': len(category_rows),
+                'refreshed_at': datetime.utcnow().isoformat()
+            }, None
+
+        except Exception as e:
+            db.session.rollback()
+            _log_analytics_exception("Aggregation refresh error", e)
+            return None, str(e)
+
+    @staticmethod
+    def update_after_sale(sale_id):
+        """Refresh affected summaries after a successful POS transaction commit."""
+        sale = Sale.query.get(sale_id)
+        if not sale:
+            return None, "Sale not found"
+        refresh_start = min(
+            datetime.combine(sale.created_at.date(), datetime.min.time()),
+            datetime.utcnow() - timedelta(days=30)
+        )
+        refresh_end = datetime.utcnow()
+        return AnalyticsService.refresh_aggregations(refresh_start, refresh_end, commit=True)
+
+    @staticmethod
+    def get_forecast(date_range='30d', days=7):
+        """Explainable sales, demand, and stock forecasts for the BI layer."""
+        try:
+            date_range = normalize_range(date_range)
+            start, end = AnalyticsService._date_window(date_range)
+            historical = db.session.query(
+                func.date(Sale.created_at).label('date'),
+                func.coalesce(func.sum(Sale.grand_total), 0).label('revenue'),
+                func.count(Sale.id).label('orders'),
+            ).filter(
+                Sale.created_at >= start,
+                Sale.created_at <= end,
+                Sale.status == 'completed'
+            ).group_by(func.date(Sale.created_at)).order_by(func.date(Sale.created_at)).all()
+
+            revenue_values = [safe_number(row.revenue) for row in historical]
+            order_values = [safe_int(row.orders) for row in historical]
+            revenue_forecast = AnalyticsService._linear_forecast(revenue_values, days)
+            order_forecast = AnalyticsService._linear_forecast(order_values, days)
+
+            product_rows = []
+            if AnalyticsService.summary_tables_available():
+                product_rows = ProductPerformanceSummary.query.order_by(
+                    ProductPerformanceSummary.daily_burn_rate.desc()
+                ).limit(8).all()
+            product_demand = []
+            for row in product_rows:
+                daily_burn = safe_number(row.daily_burn_rate)
+                projected_units = round(daily_burn * days, 2)
+                product_demand.append({
+                    'product_id': row.product_id,
+                    'product_name': row.product.name if row.product else None,
+                    'category': row.product.category if row.product else None,
+                    'daily_burn_rate': daily_burn,
+                    'projected_units_7d': projected_units,
+                    'current_stock': safe_int(row.current_stock),
+                    'estimated_stockout_days': row.suggested_reorder_days,
+                    'suggested_reorder_timing': 'now' if row.suggested_reorder_days is not None and row.suggested_reorder_days <= 7 else 'monitor',
+                    'method': 'rolling_30d_consumption'
+                })
+
+            return {
+                'method': 'moving_average_linear_regression_blend',
+                'generated_at': datetime.utcnow().isoformat(),
+                'horizon_days': days,
+                'revenue_projection_7d': round(sum(revenue_forecast), 2),
+                'order_projection_7d': round(sum(order_forecast), 2),
+                'daily_revenue_forecast': [
+                    {
+                        'date': (datetime.utcnow().date() + timedelta(days=index + 1)).isoformat(),
+                        'revenue': value,
+                        'orders': round(order_forecast[index], 2)
+                    }
+                    for index, value in enumerate(revenue_forecast)
+                ],
+                'product_demand_prediction': product_demand,
+                'procurement_trend': {
+                    'suggested_reorder_count': len([p for p in product_demand if p['suggested_reorder_timing'] == 'now']),
+                    'explanation': 'Products are flagged when estimated stockout is within the forecast horizon.'
+                }
+            }, None
+        except Exception as e:
+            _log_analytics_exception("Forecast analytics error", e)
+            return None, str(e)
+
+    @staticmethod
+    def get_operational_insights(date_range='30d'):
+        """Generate structured, explainable operational insight cards."""
+        try:
+            date_range = normalize_range(date_range)
+            start, end = AnalyticsService._date_window(date_range)
+            duration = end - start
+            previous_start = start - duration
+            previous_end = start
+
+            current_revenue = safe_number(db.session.query(func.coalesce(func.sum(Sale.grand_total), 0)).filter(
+                Sale.created_at >= start,
+                Sale.created_at <= end,
+                Sale.status == 'completed'
+            ).scalar())
+            previous_revenue = safe_number(db.session.query(func.coalesce(func.sum(Sale.grand_total), 0)).filter(
+                Sale.created_at >= previous_start,
+                Sale.created_at < previous_end,
+                Sale.status == 'completed'
+            ).scalar())
+
+            current_gross_profit = safe_number(db.session.query(
+                func.coalesce(func.sum(SaleItem.subtotal - (SaleItem.unit_cost * SaleItem.quantity)), 0)
+            ).join(Sale, Sale.id == SaleItem.sale_id).filter(
+                Sale.created_at >= start,
+                Sale.created_at <= end,
+                Sale.status == 'completed'
+            ).scalar())
+            previous_gross_profit = safe_number(db.session.query(
+                func.coalesce(func.sum(SaleItem.subtotal - (SaleItem.unit_cost * SaleItem.quantity)), 0)
+            ).join(Sale, Sale.id == SaleItem.sale_id).filter(
+                Sale.created_at >= previous_start,
+                Sale.created_at < previous_end,
+                Sale.status == 'completed'
+            ).scalar())
+
+            insights = []
+            profit_delta = AnalyticsService._pct_change(current_gross_profit, previous_gross_profit)
+            if abs(profit_delta) >= 10:
+                insights.append({
+                    'type': 'profit_shift',
+                    'severity': 'warning' if profit_delta < 0 else 'positive',
+                    'title': f"Profit {'dropped' if profit_delta < 0 else 'increased'} {abs(profit_delta):.0f}%",
+                    'message': f"Gross profit changed {profit_delta:.1f}% compared to the previous equivalent period.",
+                    'metric': 'gross_profit',
+                    'current_value': current_gross_profit,
+                    'previous_value': previous_gross_profit,
+                    'change_percentage': profit_delta,
+                    'recommendation': 'Review category margins and high-cost inventory movements.' if profit_delta < 0 else 'Protect staffing and stock levels during this stronger demand period.'
+                })
+
+            revenue_delta = AnalyticsService._pct_change(current_revenue, previous_revenue)
+            if abs(revenue_delta) >= 10:
+                insights.append({
+                    'type': 'revenue_shift',
+                    'severity': 'info' if revenue_delta >= 0 else 'warning',
+                    'title': f"Revenue {'increased' if revenue_delta >= 0 else 'declined'} {abs(revenue_delta):.0f}%",
+                    'message': f"Sales revenue changed {revenue_delta:.1f}% over the selected range.",
+                    'metric': 'revenue',
+                    'current_value': current_revenue,
+                    'previous_value': previous_revenue,
+                    'change_percentage': revenue_delta,
+                    'recommendation': 'Compare peak hours and cashier performance to isolate the driver.'
+                })
+
+            dead_stock, _ = AnalyticsService.get_dead_stock(30, 1)
+            dead_stock_value = sum(safe_number(item.get('estimated_inventory_value')) for item in (dead_stock or []))
+            if dead_stock_value > 0:
+                insights.append({
+                    'type': 'dead_stock_value',
+                    'severity': 'warning',
+                    'title': f"Dead stock value reached Rp {dead_stock_value:,.0f}".replace(',', '.'),
+                    'message': f"{len(dead_stock or [])} active products have not sold in at least 30 days.",
+                    'metric': 'dead_stock_value',
+                    'current_value': dead_stock_value,
+                    'previous_value': None,
+                    'change_percentage': None,
+                    'recommendation': 'Discount, bundle, or pause procurement for these products.'
+                })
+
+            fastest = None
+            category = None
+            if AnalyticsService.summary_tables_available():
+                fastest = ProductPerformanceSummary.query.order_by(ProductPerformanceSummary.daily_burn_rate.desc()).first()
+                category = CategoryPerformanceSummary.query.order_by(CategoryPerformanceSummary.contribution_percentage.desc()).first()
+            if fastest and safe_number(fastest.daily_burn_rate) > 0:
+                insights.append({
+                    'type': 'stock_depletion',
+                    'severity': 'critical' if fastest.suggested_reorder_days is not None and fastest.suggested_reorder_days <= 3 else 'info',
+                    'title': f"{fastest.product.name if fastest.product else 'Product'} stock depletion accelerated",
+                    'message': f"Average consumption is {safe_number(fastest.daily_burn_rate):.1f} units per day.",
+                    'metric': 'daily_burn_rate',
+                    'current_value': safe_number(fastest.daily_burn_rate),
+                    'previous_value': None,
+                    'change_percentage': None,
+                    'recommendation': 'Review reorder timing before the next sales peak.'
+                })
+
+            if category:
+                insights.append({
+                    'type': 'category_contribution',
+                    'severity': 'positive',
+                    'title': f"{category.category} contributes {safe_number(category.contribution_percentage):.0f}% of revenue",
+                    'message': f"{category.category} is the strongest category in the current rolling window.",
+                    'metric': 'category_contribution_percentage',
+                    'current_value': safe_number(category.contribution_percentage),
+                    'previous_value': None,
+                    'change_percentage': None,
+                    'recommendation': 'Keep high-performing category items in stock during peak hours.'
+                })
+
+            return insights[:8], None
+        except Exception as e:
+            _log_analytics_exception("Operational insights error", e)
+            return None, str(e)
+
+    @staticmethod
+    def get_business_intelligence(date_range='30d', start_date=None, end_date=None):
+        """AI-ready enterprise analytics payload with normalized KPIs, insights, and forecasts."""
+        try:
+            date_range = normalize_range(date_range)
+            start, end = AnalyticsService._date_window(date_range, start_date, end_date)
+            has_summary_tables = AnalyticsService.summary_tables_available()
+            if has_summary_tables:
+                AnalyticsService.refresh_aggregations(start, end, commit=True)
+
+            kpis, kpi_error = AnalyticsService.get_kpi_summary()
+            if kpi_error:
+                current_app.logger.warning("KPI summary degraded to empty-safe response: %s", kpi_error)
+                kpis = empty_kpi_summary()
+
+            forecast, forecast_error = AnalyticsService.get_forecast(date_range)
+            if forecast_error:
+                forecast = {}
+
+            insights, insights_error = AnalyticsService.get_operational_insights(date_range)
+            if insights_error:
+                insights = []
+
+            sales_per_cashier, _ = AnalyticsService.get_top_cashiers(start, end, 20)
+            category_performance = []
+            product_velocity = []
+            daily_summary = []
+            if has_summary_tables:
+                category_performance = [
+                    row.to_dict()
+                    for row in CategoryPerformanceSummary.query.order_by(CategoryPerformanceSummary.revenue.desc()).all()
+                ]
+                product_velocity = [
+                    row.to_dict()
+                    for row in ProductPerformanceSummary.query.order_by(ProductPerformanceSummary.daily_burn_rate.desc()).limit(20).all()
+                ]
+                daily_summary = [
+                    row.to_dict()
+                    for row in DailySalesSummary.query.filter(
+                        DailySalesSummary.summary_date >= start.date(),
+                        DailySalesSummary.summary_date <= end.date()
+                    ).order_by(DailySalesSummary.summary_date).all()
+                ]
+
+            return {
+                'success': True,
+                'generated_at': datetime.utcnow().isoformat(),
+                'range': {
+                    'key': date_range,
+                    'start_date': start.isoformat(),
+                    'end_date': end.isoformat()
+                },
+                'kpis': kpis,
+                'insights': insights,
+                'forecast': forecast,
+                'summaries': {
+                    'daily_sales': daily_summary,
+                    'category_performance': category_performance,
+                    'product_velocity': product_velocity,
+                    'sales_per_cashier': sales_per_cashier or []
+                },
+                'ai_context': {
+                    'schema_version': 'bi.v1',
+                    'question_ready_topics': [
+                        'profit_change',
+                        'underperforming_products',
+                        'reorder_timing',
+                        'peak_hours',
+                        'operational_anomalies'
+                    ],
+                    'notes': 'Forecasts use moving average and linear regression blend; no external AI APIs are used.'
+                }
+            }, None
+        except Exception as e:
+            _log_analytics_exception("Business intelligence payload error", e)
+            start, end = AnalyticsService._date_window(date_range, start_date, end_date)
+            fallback = empty_business_intelligence(date_range, start, end)
+            fallback['degraded'] = True
+            fallback['message'] = str(e)
+            return fallback, None
     
     @staticmethod
     def get_hourly_sales(start_date=None, end_date=None):
@@ -656,6 +1335,8 @@ class AnalyticsService:
                 Sale.created_at >= month_start
             )
             gross_profit = safe_number(gross_profit_query.scalar())
+
+            month_cogs = max(month_revenue - gross_profit, 0)
             
             # Net profit (gross profit - expenses)
             month_expenses_query = db.session.query(func.coalesce(func.sum(FinanceTransaction.amount), 0)).filter(
@@ -666,14 +1347,16 @@ class AnalyticsService:
             
             net_profit = gross_profit - month_expenses
             
-            # Profit margin
-            profit_margin = (net_profit / month_revenue * 100) if month_revenue > 0 else 0
+            # Profit margins
+            gross_profit_margin = (gross_profit / month_revenue * 100) if month_revenue > 0 else 0
+            net_profit_margin = (net_profit / month_revenue * 100) if month_revenue > 0 else 0
             
             # Inventory value
             inventory_value = db.session.query(
                 func.coalesce(func.sum(Product.cost * Product.stock_quantity), 0)
             ).filter(Product.is_active == True).scalar()
             inventory_value = safe_number(inventory_value)
+            inventory_turnover_ratio = (month_cogs / inventory_value) if inventory_value > 0 else 0
             
             # Average order value
             avg_order_value = db.session.query(func.coalesce(func.avg(Sale.grand_total), 0)).filter(
@@ -690,6 +1373,17 @@ class AnalyticsService:
                 Sale.created_at >= month_start
             ).scalar()
             transaction_count = safe_int(transaction_count)
+
+            # Daily burn rate from inventory consumption
+            days_elapsed = max(1, (today - month_start).days + 1)
+            consumed_units = safe_number(db.session.query(
+                func.coalesce(func.sum(func.abs(InventoryMovement.quantity)), 0)
+            ).filter(
+                InventoryMovement.created_at >= month_start,
+                InventoryMovement.quantity < 0,
+                InventoryMovement.movement_type.in_(['sale', 'transfer_out', 'adjustment'])
+            ).scalar())
+            daily_burn_rate = consumed_units / days_elapsed
             
             # Best selling products
             best_selling_query = db.session.query(
@@ -755,17 +1449,72 @@ class AnalyticsService:
             ).filter(
                 Sale.created_at >= month_start
             ).group_by('hour').order_by(desc('transaction_count')).first()
+
+            top_hours_query = db.session.query(
+                extract('hour', Sale.created_at).label('hour'),
+                func.count(Sale.id).label('transaction_count'),
+                func.coalesce(func.sum(Sale.grand_total), 0).label('revenue')
+            ).filter(
+                Sale.created_at >= month_start
+            ).group_by('hour').order_by(desc('transaction_count')).limit(5).all()
+
+            category_revenue_query = db.session.query(
+                Product.category,
+                func.coalesce(func.sum(SaleItem.subtotal), 0).label('revenue')
+            ).join(
+                SaleItem, SaleItem.product_id == Product.id
+            ).join(
+                Sale, Sale.id == SaleItem.sale_id
+            ).filter(
+                Sale.created_at >= month_start
+            ).group_by(Product.category).order_by(desc('revenue')).all()
+            category_total = sum(safe_number(row.revenue) for row in category_revenue_query)
+
+            sales_per_cashier, _ = AnalyticsService.get_top_cashiers(month_start, today_end, 10)
+            fast_moving_products = []
+            slow_moving_products = []
+            if AnalyticsService.summary_tables_available():
+                fast_moving_products = ProductPerformanceSummary.query.filter_by(
+                    velocity_class='fast'
+                ).order_by(ProductPerformanceSummary.daily_burn_rate.desc()).limit(10).all()
+                slow_moving_products = ProductPerformanceSummary.query.filter_by(
+                    velocity_class='slow'
+                ).order_by(ProductPerformanceSummary.days_since_last_sale.desc()).limit(10).all()
             
             return {
                 'revenue_today': safe_number(today_revenue),
                 'revenue_this_month': safe_number(month_revenue),
                 'gross_profit': safe_number(gross_profit),
                 'net_profit': safe_number(net_profit),
-                'profit_margin_percentage': round(profit_margin, 2),
+                'cogs': safe_number(month_cogs),
+                'gross_profit_margin_percentage': round(gross_profit_margin, 2),
+                'net_profit_margin_percentage': round(net_profit_margin, 2),
+                'profit_margin_percentage': round(net_profit_margin, 2),
                 'inventory_value': safe_number(inventory_value),
+                'inventory_turnover_ratio': round(inventory_turnover_ratio, 2),
                 'average_order_value': safe_number(avg_order_value),
+                'daily_burn_rate': round(daily_burn_rate, 2),
                 'dead_stock_count': safe_int(dead_stock_count),
                 'transaction_count_this_month': safe_int(transaction_count),
+                'category_contribution': [
+                    {
+                        'category': row.category,
+                        'revenue': safe_number(row.revenue),
+                        'contribution_percentage': round((safe_number(row.revenue) / category_total * 100) if category_total else 0, 2)
+                    }
+                    for row in category_revenue_query
+                ],
+                'top_performing_hours': [
+                    {
+                        'hour': safe_int(row.hour),
+                        'transaction_count': safe_int(row.transaction_count),
+                        'revenue': safe_number(row.revenue)
+                    }
+                    for row in top_hours_query
+                ],
+                'sales_per_cashier': sales_per_cashier or [],
+                'fast_moving_products': [row.to_dict() for row in fast_moving_products],
+                'slow_moving_products': [row.to_dict() for row in slow_moving_products],
                 'best_selling_products': [
                     {
                         'id': p.id,
@@ -807,23 +1556,4 @@ class AnalyticsService:
             
         except Exception as e:
             _log_analytics_exception("KPI summary analytics error", e)
-            return {
-                'revenue': 0,
-                'profit': 0,
-                'transactions': 0,
-                'growth': 0,
-                'revenue_today': 0,
-                'revenue_this_month': 0,
-                'gross_profit': 0,
-                'net_profit': 0,
-                'profit_margin_percentage': 0,
-                'inventory_value': 0,
-                'average_order_value': 0,
-                'dead_stock_count': 0,
-                'transaction_count_this_month': 0,
-                'best_selling_products': [],
-                'worst_selling_products': [],
-                'low_stock_risk_products': [],
-                'top_profit_category': {'category': None, 'profit': 0},
-                'busiest_sales_hour': {'hour': 0, 'transaction_count': 0}
-            }, str(e)
+            return empty_kpi_summary(), str(e)

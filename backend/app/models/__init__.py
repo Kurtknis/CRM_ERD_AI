@@ -51,6 +51,13 @@ from app.models.stock_transfer import StockTransfer
 
 # Export history and other models
 from app.models.export_history import ExportHistory
+from app.models.analytics_summary import (
+    ActivityLog,
+    CategoryPerformanceSummary,
+    DailySalesSummary,
+    MonthlyFinanceSummary,
+    ProductPerformanceSummary,
+)
 
 __all__ = [
     # Base models
@@ -81,5 +88,10 @@ __all__ = [
     # Other models
     'StockTransfer',
     'ExportHistory',
+    'ActivityLog',
+    'CategoryPerformanceSummary',
+    'DailySalesSummary',
+    'MonthlyFinanceSummary',
+    'ProductPerformanceSummary',
 ]
 

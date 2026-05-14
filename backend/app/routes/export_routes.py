@@ -223,120 +223,30 @@ def export_analytics_excel():
         if not _can_access_branch(employee, branch_id):
             return fail("Access denied to this branch", status_code=403)
         
-        # Get analytics data from various services
-        from app.services.inventory_intelligence import InventoryIntelligenceService
-        from app.services.financial_intelligence import FinancialIntelligenceService
-        
-        # Create comprehensive analytics export
+        from app.services.analytics_service import AnalyticsService
         import pandas as pd
         import io
+
+        date_range = request.args.get('range', '30d')
+        bi, error = AnalyticsService.get_business_intelligence(date_range, None, None)
+        if error:
+            return fail("Failed to generate analytics intelligence", details=error)
         
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
-            # Inventory Intelligence
-            inventory_report = InventoryIntelligenceService.generate_inventory_report(branch_id)
-            if inventory_report:
-                # SKU analysis
-                if inventory_report.get('product_analysis'):
-                    sku_df = pd.DataFrame(inventory_report['product_analysis'])
-                    # Flatten nested data for Excel
-                    flattened_sku = []
-                    for sku in sku_df.to_dict('records'):
-                        flat_sku = {
-                            'product_id': sku['product_id'],
-                            'product_name': sku['product_name'],
-                            'sku': sku['sku'],
-                            'category': sku['category'],
-                            'current_stock': sku['current_stock'],
-                            'demand_analysis_avg_daily_demand': sku['demand_analysis'].get('avg_daily_demand', 0),
-                            'demand_analysis_confidence_score': sku['demand_analysis'].get('confidence_score', 0),
-                            'reorder_recommendation_should_reorder': sku['reorder_recommendation'].get('should_reorder', False),
-                            'reorder_recommendation_urgency': sku['reorder_recommendation'].get('urgency', 'low')
-                        }
-                        flattened_sku.append(flat_sku)
-                    
-                    sku_flat_df = pd.DataFrame(flattened_sku)
-                    sku_flat_df.to_excel(writer, sheet_name='SKU Analysis', index=False)
-                
-                # Reorder recommendations
-                if inventory_report.get('reorder_recommendations'):
-                    reorder_df = pd.DataFrame(inventory_report['reorder_recommendations'])
-                    reorder_flat_df = pd.DataFrame([
-                        {
-                            'product_id': rec['product_id'],
-                            'product_name': rec['product_name'],
-                            'current_stock': rec['current_stock'],
-                            'should_reorder': rec['reorder_recommendation']['should_reorder'],
-                            'reorder_point': rec['reorder_recommendation']['reorder_point'],
-                            'reorder_quantity': rec['reorder_recommendation']['reorder_quantity'],
-                            'urgency': rec['reorder_recommendation']['urgency']
-                        }
-                        for rec in reorder_df.to_dict('records')
-                    ])
-                    reorder_flat_df.to_excel(writer, sheet_name='Reorder Recommendations', index=False)
-                
-                # Dead stock
-                if inventory_report.get('dead_stock_products'):
-                    dead_stock_df = pd.DataFrame(inventory_report['dead_stock_products'])
-                    dead_stock_df.to_excel(writer, sheet_name='Dead Stock', index=False)
-                
-                # Fast moving
-                if inventory_report.get('fast_moving_products'):
-                    fast_moving_df = pd.DataFrame(inventory_report['fast_moving_products'])
-                    fast_moving_df.to_excel(writer, sheet_name='Fast Moving', index=False)
-            
-            # Financial Intelligence
-            financial_report = FinancialIntelligenceService.generate_financial_report(branch_id, start_date, end_date)
-            if financial_report:
-                # SKU profitability
-                if financial_report.get('sku_profitability'):
-                    profit_df = pd.DataFrame(financial_report['sku_profitability'])
-                    profit_df.to_excel(writer, sheet_name='SKU Profitability', index=False)
-                
-                # COGS analysis
-                if financial_report.get('cogs_analysis'):
-                    cogs_data = financial_report['cogs_analysis']
-                    cogs_summary = pd.DataFrame([
-                        ['Total COGS', cogs_data['total_cogs']],
-                        ['Sales COGS', cogs_data['sales_cogs']],
-                        ['Adjustment COGS', cogs_data['adjustment_cogs']],
-                        ['Procurement COGS', cogs_data['procurement_cogs']]
-                    ], columns=['Cost Type', 'Amount'])
-                    cogs_summary.to_excel(writer, sheet_name='COGS Summary', index=False)
-                
-                # Cashflow projections
-                if financial_report.get('cashflow_projection'):
-                    projections = financial_report['cashflow_projection']['projections']
-                    cashflow_df = pd.DataFrame(projections)
-                    cashflow_df.to_excel(writer, sheet_name='Cashflow Projections', index=False)
-            
-            # Executive Summary
-            summary_data = {
-                'Metric': [
-                    'Total Products',
-                    'Low Stock Products',
-                    'Dead Stock Products',
-                    'Fast Moving Products',
-                    'Reorder Recommendations',
-                    'Total Inventory Value',
-                    'Average Profit Margin',
-                    'Total COGS',
-                    'Projected Monthly Cashflow'
-                ],
-                'Value': [
-                    inventory_report['summary']['total_products'] if inventory_report else 0,
-                    inventory_report['summary']['low_stock_products'] if inventory_report else 0,
-                    inventory_report['summary']['dead_stock_products'] if inventory_report else 0,
-                    inventory_report['summary']['fast_moving_products'] if inventory_report else 0,
-                    inventory_report['summary']['reorder_recommendations'] if inventory_report else 0,
-                    inventory_report['summary']['total_inventory_value'] if inventory_report else 0,
-                    financial_report['summary']['profitability_rate'] if financial_report else 0,
-                    financial_report.get('cogs_analysis', {}).get('total_cogs', 0) if financial_report else 0,
-                    financial_report.get('cashflow_projection', {}).get('summary', {}).get('average_monthly_cashflow', 0) if financial_report else 0
-                ]
-            }
-            summary_df = pd.DataFrame(summary_data)
-            summary_df.to_excel(writer, sheet_name='Executive Summary', index=False)
+            kpis = bi.get('kpis', {})
+            pd.DataFrame([
+                {'Metric': key, 'Value': value}
+                for key, value in kpis.items()
+                if not isinstance(value, (list, dict))
+            ]).to_excel(writer, sheet_name='Executive Summary', index=False)
+
+            pd.DataFrame(bi.get('insights', [])).to_excel(writer, sheet_name='Insights', index=False)
+            pd.DataFrame(bi.get('forecast', {}).get('daily_revenue_forecast', [])).to_excel(writer, sheet_name='Forecast', index=False)
+            pd.DataFrame(bi.get('summaries', {}).get('daily_sales', [])).to_excel(writer, sheet_name='Daily Sales', index=False)
+            pd.DataFrame(bi.get('summaries', {}).get('category_performance', [])).to_excel(writer, sheet_name='Categories', index=False)
+            pd.DataFrame(bi.get('summaries', {}).get('product_velocity', [])).to_excel(writer, sheet_name='Product Velocity', index=False)
+            pd.DataFrame(bi.get('summaries', {}).get('sales_per_cashier', [])).to_excel(writer, sheet_name='Cashiers', index=False)
         
         output.seek(0)
         
@@ -355,6 +265,90 @@ def export_analytics_excel():
     except Exception as e:
         logger.error(f"Analytics Excel export error: {str(e)}")
         return fail("Failed to export analytics to Excel", details=str(e))
+
+@export_bp.route('/analytics/pdf', methods=['GET'])
+@jwt_required()
+@role_required(['admin', 'manager', 'finance'])
+def export_analytics_pdf():
+    """Export enterprise analytics intelligence to PDF"""
+    try:
+        user_id = get_jwt_identity()
+        employee = Employee.query.filter_by(user_id=user_id).first()
+        if not employee:
+            return fail("Employee record not found", status_code=404)
+
+        branch_id = request.args.get('branch_id', employee.branch_id, type=int)
+        if not _can_access_branch(employee, branch_id):
+            return fail("Access denied to this branch", status_code=403)
+
+        from app.services.analytics_service import AnalyticsService
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib import colors
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+        import io
+
+        date_range = request.args.get('range', '30d')
+        bi, error = AnalyticsService.get_business_intelligence(date_range, None, None)
+        if error:
+            return fail("Failed to generate analytics intelligence", details=error)
+
+        output = io.BytesIO()
+        doc = SimpleDocTemplate(output, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=36, bottomMargin=36)
+        styles = getSampleStyleSheet()
+        story = [
+            Paragraph("Enterprise Analytics Intelligence Report", styles['Title']),
+            Paragraph(f"Range: {bi['range']['key']} | Generated: {bi['generated_at']}", styles['Normal']),
+            Spacer(1, 16),
+        ]
+
+        kpis = bi.get('kpis', {})
+        kpi_rows = [['KPI', 'Value']]
+        for key in [
+            'revenue_this_month',
+            'gross_profit',
+            'net_profit',
+            'gross_profit_margin_percentage',
+            'net_profit_margin_percentage',
+            'average_order_value',
+            'inventory_turnover_ratio',
+            'daily_burn_rate',
+        ]:
+            kpi_rows.append([key.replace('_', ' ').title(), str(kpis.get(key, 0))])
+        kpi_table = Table(kpi_rows, hAlign='LEFT')
+        kpi_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0f172a')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('GRID', (0, 0), (-1, -1), 0.25, colors.HexColor('#cbd5e1')),
+            ('PADDING', (0, 0), (-1, -1), 8),
+        ]))
+        story.extend([Paragraph("KPI Summary", styles['Heading2']), kpi_table, Spacer(1, 16)])
+
+        insight_rows = [['Severity', 'Insight', 'Recommendation']]
+        for insight in bi.get('insights', [])[:8]:
+            insight_rows.append([
+                insight.get('severity', ''),
+                insight.get('title', ''),
+                insight.get('recommendation', ''),
+            ])
+        insight_table = Table(insight_rows, colWidths=[70, 170, 230], hAlign='LEFT')
+        insight_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0f172a')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('GRID', (0, 0), (-1, -1), 0.25, colors.HexColor('#cbd5e1')),
+            ('PADDING', (0, 0), (-1, -1), 7),
+        ]))
+        story.extend([Paragraph("Operational Insights", styles['Heading2']), insight_table])
+        doc.build(story)
+        output.seek(0)
+
+        from datetime import datetime
+        filename = f"analytics_intelligence_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+        return send_file(output, as_attachment=True, download_name=filename, mimetype='application/pdf')
+
+    except Exception as e:
+        logger.error(f"Analytics PDF export error: {str(e)}")
+        return fail("Failed to export analytics to PDF", details=str(e))
 
 @export_bp.route('/procurement/excel', methods=['GET'])
 @jwt_required()

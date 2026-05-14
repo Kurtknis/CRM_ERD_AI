@@ -86,6 +86,7 @@ export default function Dashboard() {
     topProducts: [],
     expenses: [],
     recentSales: [],
+    intelligence: null,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -101,6 +102,7 @@ export default function Dashboard() {
         topProductsRes,
         expensesRes,
         recentSalesRes,
+        intelligenceRes,
       ] = await Promise.all([
         dashboardAPI.getStats(),
         inventoryAPI.getLowStock(),
@@ -108,6 +110,7 @@ export default function Dashboard() {
         analyticsAPI.getTopProducts({ limit: 7 }),
         financeAPI.getExpensesByCategory(),
         salesAPI.getSales({ per_page: 8 }),
+        analyticsAPI.getBusinessIntelligence({ range: 'month' }).catch(() => ({ data: null })),
       ]);
 
       setState({
@@ -117,6 +120,7 @@ export default function Dashboard() {
         topProducts: Array.isArray(topProductsRes.data) ? topProductsRes.data : [],
         expenses: Array.isArray(expensesRes.data) ? expensesRes.data : [],
         recentSales: recentSalesRes.data?.sales || [],
+        intelligence: intelligenceRes.data?.success ? intelligenceRes.data : null,
       });
     } catch (err) {
       setError(err?.response?.data?.error || err?.message || 'Unable to load dashboard data.');
@@ -131,6 +135,9 @@ export default function Dashboard() {
 
   const stats = state.stats || {};
   const finance = stats.finance || {};
+  const bi = state.intelligence || {};
+  const biKpis = bi.kpis || {};
+  const biInsights = bi.insights || [];
   const healthScore = useMemo(() => {
     const lowStockPenalty = Math.min((stats.inventory?.low_stock_count || 0) * 5, 35);
     const margin = Number(finance.total_revenue || 0) > 0
@@ -190,16 +197,37 @@ export default function Dashboard() {
         <MetricCard
           label="Net Profit"
           value={formatCompact(finance.net_profit)}
-          hint={`Gross profit ${formatCompact(finance.gross_profit)}`}
+          hint={`Net margin ${Number(biKpis.net_profit_margin_percentage || 0).toFixed(1)}%`}
           tone={Number(finance.net_profit || 0) >= 0 ? 'slate' : 'red'}
         />
         <MetricCard
-          label="Business Health"
-          value={`${healthScore}%`}
-          hint={`${stats.inventory?.low_stock_count || 0} stock alerts across ${stats.inventory?.total_products || 0} products`}
+          label="Inventory Velocity"
+          value={`${Number(biKpis.inventory_turnover_ratio || 0).toFixed(2)}x`}
+          hint={`${Number(biKpis.daily_burn_rate || 0).toFixed(1)} units consumed per day`}
           tone={healthScore > 70 ? 'amber' : 'red'}
         />
       </section>
+
+      {biInsights.length > 0 && (
+        <section className="grid gap-4 lg:grid-cols-3">
+          {biInsights.slice(0, 3).map((insight, index) => (
+            <article key={`${insight.type}-${index}`} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Operational Insight</span>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${
+                  insight.severity === 'warning' || insight.severity === 'critical'
+                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                }`}>
+                  {insight.severity}
+                </span>
+              </div>
+              <h2 className="text-base font-semibold text-slate-950 dark:text-white">{insight.title}</h2>
+              <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">{insight.message}</p>
+            </article>
+          ))}
+        </section>
+      )}
 
       <section className="grid gap-6 xl:grid-cols-[1.45fr_0.9fr]">
         <Panel title="Revenue Overview" subtitle="Daily revenue trend from completed transactions">

@@ -23,18 +23,42 @@ import {
   TruckIcon,
   ArrowPathIcon,
   ExclamationTriangleIcon,
-  ClockIcon
+  ClockIcon,
+  ArrowDownTrayIcon,
+  SparklesIcon
 } from '@heroicons/react/24/outline';
 import ChartCard from '../components/analytics/ChartCard';
 
 const COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6'];
+const RANGE_OPTIONS = [
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+  { value: 'quarter', label: 'Quarter' },
+  { value: 'year', label: 'Year' },
+  { value: 'custom', label: 'Custom' },
+];
+
+const PERIOD_MAP = {
+  today: '7d',
+  week: '7d',
+  month: '30d',
+  quarter: '90d',
+  year: '1y',
+  custom: '30d',
+};
 
 const AnalyticsPage = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [dateRange, setDateRange] = useState('30d');
+  const [dateRange, setDateRange] = useState('month');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [exporting, setExporting] = useState('');
   
   // Analytics data states
+  const [businessIntelligence, setBusinessIntelligence] = useState(null);
   const [kpiSummary, setKpiSummary] = useState(null);
   const [topProducts, setTopProducts] = useState([]);
   const [categoryBreakdown, setCategoryBreakdown] = useState([]);
@@ -49,12 +73,19 @@ const AnalyticsPage = () => {
 
   useEffect(() => {
     fetchAllAnalytics();
-  }, [dateRange]);
+  }, [dateRange, customStart, customEnd]);
 
   const fetchAllAnalytics = async () => {
     setLoading(true);
     try {
+      const rangeParams = {
+        range: dateRange,
+        ...(dateRange === 'custom' && customStart ? { start_date: customStart } : {}),
+        ...(dateRange === 'custom' && customEnd ? { end_date: customEnd } : {}),
+      };
+      const chartPeriod = PERIOD_MAP[dateRange] || '30d';
       const [
+        biRes,
         kpiRes,
         topProdRes,
         catRes,
@@ -67,6 +98,7 @@ const AnalyticsPage = () => {
         turnoverRes,
         procurementRes
       ] = await Promise.all([
+        analyticsAPI.getBusinessIntelligence(rangeParams).catch(() => ({ data: { success: false, kpis: {}, insights: [], forecast: {}, summaries: {} } })),
         analyticsAPI.getKPISummary().catch(() => ({ data: { success: false, data: {} } })),
         analyticsAPI.getTopProducts({ limit: 10 }).catch(() => ({ data: { success: false, data: [] } })),
         analyticsAPI.getCategoryBreakdown().catch(() => ({ data: { success: false, data: [] } })),
@@ -75,27 +107,35 @@ const AnalyticsPage = () => {
         analyticsAPI.getProfitMargin().catch(() => ({ data: { success: false, data: [] } })),
         analyticsAPI.getDeadStock({ days: 30 }).catch(() => ({ data: { success: false, data: [] } })),
         analyticsAPI.getMonthlyGrowth({ months: 6 }).catch(() => ({ data: { success: false, data: [] } })),
-        analyticsAPI.getRevenueVsExpenses({ period: dateRange }).catch(() => ({ data: { success: false, data: [] } })),
+        analyticsAPI.getRevenueVsExpenses({ period: chartPeriod }).catch(() => ({ data: { success: false, data: [] } })),
         analyticsAPI.getInventoryTurnover().catch(() => ({ data: { success: false, data: [] } })),
         analyticsAPI.getProcurementCosts().catch(() => ({ data: { success: false, data: [] } }))
       ]);
 
       // Set KPI summary
-      if (kpiRes.data?.success && kpiRes.data?.data) {
+      if (biRes.data?.success) {
+        setBusinessIntelligence(biRes.data);
+        setKpiSummary(biRes.data.kpis || {});
+      } else if (kpiRes.data?.success && kpiRes.data?.data) {
+        setBusinessIntelligence(null);
         setKpiSummary(kpiRes.data.data);
+      } else {
+        setBusinessIntelligence(null);
+        setKpiSummary({});
       }
       
       // Set other analytics data
-      setTopProducts(topProdRes.data?.data || topProdRes.data || []);
-      setCategoryBreakdown(catRes.data?.data || catRes.data || []);
-      setHourlySales(hourlyRes.data?.data || hourlyRes.data || []);
-      setTopCashiers(cashiersRes.data?.data || cashiersRes.data || []);
-      setProfitMargin(profitRes.data?.data || profitRes.data || []);
-      setDeadStock(deadStockRes.data?.data || deadStockRes.data || []);
-      setMonthlyGrowth(growthRes.data?.data || growthRes.data || []);
-      setRevenueVsExpenses(revenueExpRes.data?.data || revenueExpRes.data || []);
-      setInventoryTurnover(turnoverRes.data?.data || turnoverRes.data || []);
-      setProcurementCosts(procurementRes.data?.data || procurementRes.data || []);
+      setTopProducts(Array.isArray(topProdRes.data?.data || topProdRes.data) ? (topProdRes.data?.data || topProdRes.data) : []);
+      setCategoryBreakdown(Array.isArray(catRes.data?.data || catRes.data) ? (catRes.data?.data || catRes.data) : []);
+      setHourlySales(Array.isArray(hourlyRes.data?.data || hourlyRes.data) ? (hourlyRes.data?.data || hourlyRes.data) : []);
+      setTopCashiers(Array.isArray(cashiersRes.data?.data || cashiersRes.data) ? (cashiersRes.data?.data || cashiersRes.data) : []);
+      setProfitMargin(Array.isArray(profitRes.data?.data || profitRes.data) ? (profitRes.data?.data || profitRes.data) : []);
+      setDeadStock(Array.isArray(deadStockRes.data?.data || deadStockRes.data) ? (deadStockRes.data?.data || deadStockRes.data) : []);
+      setMonthlyGrowth(Array.isArray(growthRes.data?.data || growthRes.data) ? (growthRes.data?.data || growthRes.data) : []);
+      setRevenueVsExpenses(Array.isArray(revenueExpRes.data?.data || revenueExpRes.data) ? (revenueExpRes.data?.data || revenueExpRes.data) : []);
+      setInventoryTurnover(Array.isArray(turnoverRes.data?.data || turnoverRes.data) ? (turnoverRes.data?.data || turnoverRes.data) : []);
+      setProcurementCosts(Array.isArray(procurementRes.data?.data || procurementRes.data) ? (procurementRes.data?.data || procurementRes.data) : []);
+      setLastUpdated(new Date());
     } catch (error) {
       console.error('Analytics fetch error:', error);
       toast.error('Failed to load some analytics');
@@ -110,6 +150,34 @@ const AnalyticsPage = () => {
     fetchAllAnalytics();
   };
 
+  const downloadBlob = (blob, filename) => {
+    const url = window.URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
+  const handleExport = async (type) => {
+    setExporting(type);
+    try {
+      const params = { range: dateRange };
+      const response = type === 'pdf'
+        ? await analyticsAPI.exportPdf(params)
+        : await analyticsAPI.exportExcel(params);
+      const extension = type === 'pdf' ? 'pdf' : 'xlsx';
+      downloadBlob(response.data, `enterprise_analytics_${dateRange}.${extension}`);
+      toast.success(`${type.toUpperCase()} export generated`);
+    } catch (error) {
+      toast.error(error.response?.data?.message || error.userMessage || `Failed to export ${type.toUpperCase()}`);
+    } finally {
+      setExporting('');
+    }
+  };
+
   // Memoized KPI calculations
   const kpis = useMemo(() => {
     if (!kpiSummary) {
@@ -119,6 +187,9 @@ const AnalyticsPage = () => {
         grossProfit: 0,
         netProfit: 0,
         profitMargin: 0,
+        grossProfitMargin: 0,
+        inventoryTurnoverRatio: 0,
+        dailyBurnRate: 0,
         inventoryValue: 0,
         averageOrderValue: 0,
         deadStockCount: 0
@@ -130,12 +201,28 @@ const AnalyticsPage = () => {
       revenueThisMonth: kpiSummary.revenue_this_month || 0,
       grossProfit: kpiSummary.gross_profit || 0,
       netProfit: kpiSummary.net_profit || 0,
-      profitMargin: kpiSummary.profit_margin_percentage || 0,
+      profitMargin: kpiSummary.net_profit_margin_percentage ?? kpiSummary.profit_margin_percentage ?? 0,
+      grossProfitMargin: kpiSummary.gross_profit_margin_percentage || 0,
+      inventoryTurnoverRatio: kpiSummary.inventory_turnover_ratio || 0,
+      dailyBurnRate: kpiSummary.daily_burn_rate || 0,
       inventoryValue: kpiSummary.inventory_value || 0,
       averageOrderValue: kpiSummary.average_order_value || 0,
       deadStockCount: kpiSummary.dead_stock_count || 0
     };
   }, [kpiSummary]);
+
+  const insights = businessIntelligence?.insights || [];
+  const forecastRows = businessIntelligence?.forecast?.daily_revenue_forecast || [];
+  const hasAnyAnalyticsData = Boolean(
+    topProducts.length ||
+    categoryBreakdown.length ||
+    hourlySales.length ||
+    revenueVsExpenses.length ||
+    insights.length ||
+    forecastRows.length ||
+    kpis.revenueThisMonth ||
+    kpis.inventoryValue
+  );
 
   if (loading) {
     return (
@@ -151,7 +238,7 @@ const AnalyticsPage = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
             Enterprise Analytics
@@ -159,20 +246,57 @@ const AnalyticsPage = () => {
           <p className="text-gray-600 dark:text-gray-400 mt-1">
             Advanced business intelligence and insights
           </p>
+          {lastUpdated && (
+            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              Realtime refresh indicator: updated {lastUpdated.toLocaleTimeString()}
+            </p>
+          )}
         </div>
         
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {/* Date Range Selector */}
           <select
             value={dateRange}
             onChange={(e) => setDateRange(e.target.value)}
             className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500"
           >
-            <option value="7d">Last 7 Days</option>
-            <option value="30d">Last 30 Days</option>
-            <option value="90d">Last 90 Days</option>
-            <option value="1y">Last Year</option>
+            {RANGE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
           </select>
+          {dateRange === 'custom' && (
+            <>
+              <input
+                type="date"
+                value={customStart}
+                onChange={(event) => setCustomStart(event.target.value)}
+                className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+              />
+              <input
+                type="date"
+                value={customEnd}
+                onChange={(event) => setCustomEnd(event.target.value)}
+                className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+              />
+            </>
+          )}
+
+          <button
+            onClick={() => handleExport('pdf')}
+            disabled={Boolean(exporting)}
+            className="flex items-center gap-2 px-4 py-2 bg-white text-slate-700 ring-1 ring-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-50 dark:bg-slate-950 dark:text-slate-200 dark:ring-slate-800"
+          >
+            <ArrowDownTrayIcon className="w-5 h-5" />
+            PDF
+          </button>
+          <button
+            onClick={() => handleExport('excel')}
+            disabled={Boolean(exporting)}
+            className="flex items-center gap-2 px-4 py-2 bg-white text-slate-700 ring-1 ring-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-50 dark:bg-slate-950 dark:text-slate-200 dark:ring-slate-800"
+          >
+            <ArrowDownTrayIcon className="w-5 h-5" />
+            Excel
+          </button>
 
           {/* Refresh Button */}
           <button
@@ -185,6 +309,14 @@ const AnalyticsPage = () => {
           </button>
         </div>
       </div>
+
+      {/* KPI Cards */}
+      {!hasAnyAnalyticsData && (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400">
+          <p className="font-semibold text-slate-800 dark:text-slate-200">No analytics data available</p>
+          <p className="mt-1">The dashboard is ready and will populate after sales, finance, or inventory activity is recorded.</p>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -221,6 +353,24 @@ const AnalyticsPage = () => {
           color="indigo"
         />
         <KPICard
+          title="Gross Margin"
+          value={`${kpis.grossProfitMargin.toFixed(1)}%`}
+          icon={ChartBarIcon}
+          color="emerald"
+        />
+        <KPICard
+          title="Inventory Turnover"
+          value={`${kpis.inventoryTurnoverRatio.toFixed(2)}x`}
+          icon={CubeIcon}
+          color="orange"
+        />
+        <KPICard
+          title="Daily Burn Rate"
+          value={`${formatNumber(kpis.dailyBurnRate)} units`}
+          icon={ClockIcon}
+          color="teal"
+        />
+        <KPICard
           title="Inventory Value"
           value={formatIDR(kpis.inventoryValue)}
           icon={CubeIcon}
@@ -240,8 +390,50 @@ const AnalyticsPage = () => {
         />
       </div>
 
+      {insights.length > 0 && (
+        <section className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-4">
+          {insights.slice(0, 4).map((insight, index) => (
+            <div key={`${insight.type}-${index}`} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div className={`flex h-9 w-9 items-center justify-center rounded-lg ${
+                  insight.severity === 'critical' || insight.severity === 'warning'
+                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                }`}>
+                  <SparklesIcon className="h-5 w-5" />
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                  {insight.severity}
+                </span>
+              </div>
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{insight.title}</h3>
+              <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">{insight.message}</p>
+              <p className="mt-3 text-xs font-medium text-gray-500 dark:text-gray-400">{insight.recommendation}</p>
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Advanced Charts Section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {forecastRows.length > 0 && (
+          <ChartCard title="7-Day Revenue Forecast" icon={ArrowTrendingUpIcon} loading={loading}>
+            <ResponsiveContainer width="100%" height={300}>
+              <LineChart data={forecastRows}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                <XAxis dataKey="date" stroke="#9CA3AF" />
+                <YAxis stroke="#9CA3AF" tickFormatter={(value) => formatIDR(value)} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#1F2937', border: 'none', borderRadius: '8px' }}
+                  formatter={(value, name) => [name === 'orders' ? formatNumber(value) : formatIDR(value), name]}
+                />
+                <Line type="monotone" dataKey="revenue" stroke="#0f766e" strokeWidth={3} dot={{ fill: '#0f766e' }} />
+                <Line type="monotone" dataKey="orders" stroke="#f59e0b" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </ChartCard>
+        )}
+
         {/* Hourly Sales Heatmap */}
         <ChartCard title="Hourly Sales Pattern" icon={ClockIcon} loading={loading}>
           <ResponsiveContainer width="100%" height={300}>

@@ -36,6 +36,17 @@ class InventoryService:
         )
         
         db.session.add(product)
+        try:
+            from app.services.analytics_service import AnalyticsService
+            AnalyticsService.log_activity(
+                user_id=None,
+                action_type='stock_product_created',
+                entity_type='product',
+                old_value=None,
+                new_value={'sku': sku, 'stock_quantity': stock_quantity}
+            )
+        except Exception:
+            pass
         db.session.commit()
         
         return product.to_dict(), None
@@ -53,10 +64,24 @@ class InventoryService:
         if 'low_stock_threshold' in kwargs:
             kwargs['min_stock_level'] = kwargs.pop('low_stock_threshold')
 
+        old_value = product.to_dict()
+
         for key, value in kwargs.items():
             if hasattr(product, key) and value is not None:
                 setattr(product, key, value)
         
+        try:
+            from app.services.analytics_service import AnalyticsService
+            AnalyticsService.log_activity(
+                user_id=None,
+                action_type='stock_product_updated',
+                entity_type='product',
+                entity_id=product.id,
+                old_value=old_value,
+                new_value=product.to_dict()
+            )
+        except Exception:
+            pass
         db.session.commit()
         return product.to_dict(), None
     
@@ -68,6 +93,18 @@ class InventoryService:
             return None, "Product not found"
         
         product.is_active = False
+        try:
+            from app.services.analytics_service import AnalyticsService
+            AnalyticsService.log_activity(
+                user_id=None,
+                action_type='stock_product_deleted',
+                entity_type='product',
+                entity_id=product.id,
+                old_value=product.to_dict(),
+                new_value={'is_active': False}
+            )
+        except Exception:
+            pass
         db.session.commit()
         
         return True, None
@@ -158,6 +195,18 @@ class InventoryService:
             created_by=user_id
         )
         db.session.add(movement)
+        try:
+            from app.services.analytics_service import AnalyticsService
+            AnalyticsService.log_activity(
+                user_id=user_id,
+                action_type='inventory_adjusted',
+                entity_type='product',
+                entity_id=product_id,
+                old_value={'stock_quantity': previous_quantity},
+                new_value={'stock_quantity': product.stock_quantity, 'quantity_added': quantity}
+            )
+        except Exception:
+            pass
         db.session.commit()
 
         return product.to_dict(), None
